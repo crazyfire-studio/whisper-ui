@@ -5,9 +5,9 @@ description = "Speech-to-text system using OpenAI Whisper with speaker diarizati
 license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
-  "pydantic>=2.14.3,<3",
+  "pydantic>=2.14.4,<3",
   "pydantic-settings>=2.16.3,<3",
-  "redis>=8.1.0,<9",
+  "redis>=8.2.0,<9",
   "rq>=3.0.0,<4",
 ]
 
@@ -70,7 +70,7 @@ dev = [
   # assertions can see which *service* an env key reaches, which a regex over
   # the file text cannot. Already present transitively; declared here because
   # a test must not rest on another package's dependency surviving.
-  "pyyaml>=6.0,<7",
+  "pyyaml>=6.0.4,<7",
   # In-process Redis stand-in for the end-to-end integration test. Avoids
   # spinning up a real Redis or a Docker testcontainer in CI. The ``lua``
   # extra pulls in ``lupa`` so the RedisProgressReporter's EVAL-based
