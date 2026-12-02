@@ -253,6 +253,17 @@ class TestDashboardRoutes:
             < html.index(f'id="dashboard-active-{downloading.id}"')
         )
 
+    def test_active_section_counts_every_running_job_beyond_the_ones_it_shows(self, client, db):
+        for i in range(7):
+            db.insert_job(Job(filename=f"run-{i}.m4a", status=JobStatus.PROCESSING))
+
+        html = client.get("/dashboard/active").text
+
+        assert ui_labels.HOME_ACTIVE_COUNT.format(count=7) in html
+        assert html.count('id="dashboard-active-') == 5
+        assert ui_labels.HOME_PROCESSING_MORE.format(count=2) in html
+        assert 'href="/jobs?status=processing"' in html
+
     def test_active_section_lists_the_oldest_queued_jobs_first(self, client, db):
         for name, created in [("third", "2026-12-02T03"), ("first", "2026-12-02T01"), ("second", "2026-12-02T02")]:
             job = Job(filename=name, status=JobStatus.QUEUED)
@@ -344,6 +355,27 @@ class TestDashboardRoutes:
         figures = re.findall(r'<span class="home-strip-figure">(\d+)</span>', html)
         assert figures == ["2", "0", "1"]
 
+    def test_home_summary_follows_a_retry_through_the_active_fragment(self, client, db):
+        """The strip updates out of band with the in-progress section, which a
+        retry's refreshJobList refetches, so it never keeps the old failure."""
+        job = Job(filename="broken.mp3", status=JobStatus.FAILED, error="test error")
+        db.insert_job(job)
+        with patch("whisper_ui.web.routes.jobs.enqueue_pipeline"):
+            client.post(f"/jobs/{job.id}/retry")
+
+        html = client.get("/dashboard/active").text
+
+        strip = re.search(r'<div id="home-strip"[^>]*>.*</section>\s*</div>', html, re.S).group(0)
+        assert 'hx-swap-oob="true"' in strip
+        assert re.findall(r'<span class="home-strip-figure">(\d+)</span>', strip) == ["1", "0", "0"]
+
+    def test_home_page_renders_the_summary_strip_in_place(self, client, db):
+        db.insert_job(Job(filename="a.mp3", status=JobStatus.COMPLETED))
+
+        html = client.get("/").text
+
+        assert '<div id="home-strip" class="contents">' in html
+
     def test_dashboard_active_created_at_is_valid_alpine(self, client, db):
         """Regression: |tojson wrapped the ISO timestamp in literal double
         quotes, terminating the double-quoted x-data attribute early. The
@@ -387,6 +419,26 @@ class TestUploadRoutes:
         folder_input = re.search(r'<input type="file" id="upload-folder"[^>]*>', html, re.S).group(0)
         assert "webkitdirectory" in folder_input
         assert "name=" not in folder_input
+
+    def test_home_form_uploads_files_without_javascript(self, client):
+        """Without JavaScript the :action binding never runs, and / only answers GET."""
+        html = client.get("/").text
+
+        form = re.search(r'<form method="post"[^>]*x-data="uploadForm\(\)"[^>]*>', html, re.S).group(0)
+        assert 'action="/upload"' in form
+        assert 'enctype="multipart/form-data"' in form
+
+    def test_upload_page_file_pickers_are_reachable_by_keyboard(self, client):
+        """WCAG 2.1.1: each picker's input sits inside its label and stays focusable;
+        display:none (class "hidden") would take it out of the tab order."""
+        html = client.get("/upload").text
+
+        for input_id in ("upload-files", "upload-folder"):
+            picker = re.search(rf'<label class="btn[^"]*">(?:(?!</label>).)*id="{input_id}"[^>]*>', html, re.S)
+            assert picker, input_id
+            field = re.search(rf'<input type="file" id="{input_id}"[^>]*>', html, re.S).group(0)
+            assert 'class="sr-only"' in field
+            assert 'class="hidden"' not in field
 
     def test_upload_page_states_the_limits_before_upload(self, client, settings):
         html = client.get("/upload").text
@@ -438,8 +490,8 @@ class TestJobsRoutes:
         assert "任務列表" in resp.text
 
     def test_jobs_page_has_idempotent_store_and_reapplying_search(self, client):
-        # The shared interactions partial must register the bulk store even on
-        # a boosted nav, and the search must re-apply after list swaps. These
+        # The shared interactions partial must register the bulk store even
+        # after Alpine has started, and the search must re-apply after list swaps. These
         # fixes live in the shared partial, so /jobs benefits too.
         resp = client.get("/jobs")
         assert "if (window.Alpine) registerJobSelectionStore()" in resp.text
@@ -455,7 +507,7 @@ class TestJobsRoutes:
 
     def test_jobs_page_htmx_request_does_not_consume_flash(self, client):
         # Queue a flash via an upload, then fetch /jobs as an htmx request:
-        # partial/boosted fetches must not pop a pending flash.
+        # partial fetches must not pop a pending flash.
         with patch("whisper_ui.web.routes.upload.enqueue_pipeline"):
             client.post(
                 "/upload",
@@ -1924,6 +1976,18 @@ class TestUploadRequestSizeLimit:
         assert re.search(r'name="llm_correction_enabled"[^>]*\sdisabled', html)
         assert ui_labels.UPLOAD_DIARIZATION_UNAVAILABLE in html
         assert ui_labels.UPLOAD_LLM_CORRECTION_UNAVAILABLE in html
+
+    def test_upload_page_ties_each_unavailable_reason_to_its_setting(self, client, app):
+        app.state.settings = app.state.settings.model_copy(update={"hf_token": "", "ollama_base_url": ""})
+
+        html = client.get("/upload").text
+
+        for field, reason_id in (
+            ("enable_diarization", "diarization-unavailable"),
+            ("llm_correction_enabled", "llm-correction-unavailable"),
+        ):
+            assert re.search(rf'name="{field}"[^>]*aria-describedby="{reason_id}"', html)
+            assert f'id="{reason_id}"' in html
 
     def test_speaker_count_offers_auto_and_every_allowed_count(self, client):
         html = client.get("/upload").text

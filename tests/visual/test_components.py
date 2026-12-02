@@ -60,3 +60,12 @@ def test_select_chip_shrinks_to_a_narrow_column(page: Page) -> None:
     column = page.locator("#narrow-column").bounding_box()
     chip = page.locator("#long-select-chip").bounding_box()
     assert chip["width"] <= column["width"], f"chip {chip['width']}px wider than column {column['width']}px"
+
+
+def test_a_file_picker_is_focusable_and_shows_its_focus_on_the_label(page: Page) -> None:
+    page.goto(_HARNESS.resolve().as_uri())
+    page.keyboard.press("Tab")
+    while page.evaluate("document.activeElement.id") not in ("picker-input", ""):
+        page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.id") == "picker-input"
+    assert page.locator("#picker").evaluate("el => getComputedStyle(el).outlineStyle") != "none"
