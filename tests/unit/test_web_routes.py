@@ -1402,6 +1402,15 @@ class TestViewerRoutes:
         assert f'aria-label="{ui_labels.VIEWER_TIMELINE_STATIC}"' in resp.text
         assert "media-player" not in resp.text.split('class="player is-static"')[1].split("</section>")[0]
 
+    def test_viewer_store_registers_when_alpine_has_already_started(self, client, db, filestore):
+        """An htmx history restore re-runs the page script after alpine:init has fired."""
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert "document.addEventListener('alpine:init', registerViewerStore);" in resp.text
+        assert "if (window.Alpine) registerViewerStore();" in resp.text
+
     def test_viewer_space_shortcut_leaves_a_focused_button_alone(self, client, db, filestore):
         job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
 
