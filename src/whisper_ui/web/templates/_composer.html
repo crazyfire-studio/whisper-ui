@@ -83,17 +83,24 @@
       <p class="font-medium pointer-coarse:hidden">{{ labels.UPLOAD_DROP_TITLE }}</p>
       <p class="font-medium hidden pointer-coarse:block">{{ labels.UPLOAD_PICK_TITLE }}</p>
       <p class="text-sm text-muted" x-text="dropHint">{{ labels.UPLOAD_DROP_HINT.format(size=max_upload_size|filesizeformat(true), count=MAX_BATCH_SIZE) }}</p>
+      {# Each picker is a label around a visually hidden but focusable file
+         input: Tab reaches the input, Enter or Space opens the picker, and
+         the label shows the focus ring. Works without JavaScript too. #}
       <div class="flex flex-wrap justify-center gap-2 mt-2">
-        <label for="upload-files" class="btn btn-outline btn-sm gap-2">{{ icon_file_audio("w-4 h-4") }}{{ labels.UPLOAD_CHOOSE_FILE }}</label>
-        <label for="upload-folder" class="btn btn-ghost btn-sm gap-2 pointer-coarse:hidden">{{ icon_folder_open("w-4 h-4") }}{{ labels.UPLOAD_CHOOSE_FOLDER }}</label>
+        <label class="btn btn-outline btn-sm gap-2 relative has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary">
+          {{ icon_file_audio("w-4 h-4") }}{{ labels.UPLOAD_CHOOSE_FILE }}
+          <input type="file" id="upload-files" name="files" multiple class="sr-only"
+                 accept="{{ supported_extensions|join(',') }}"
+                 :disabled="tab !== 'files'" x-ref="fileInput" @change="setFiles($event.target.files)">
+        </label>
+        {# No name: the folder picker only feeds the list above, the form
+           sends the one files input. #}
+        <label class="btn btn-ghost btn-sm gap-2 relative pointer-coarse:hidden has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary">
+          {{ icon_folder_open("w-4 h-4") }}{{ labels.UPLOAD_CHOOSE_FOLDER }}
+          <input type="file" id="upload-folder" webkitdirectory class="sr-only"
+                 :disabled="tab !== 'files'" @change="setFiles($event.target.files); $event.target.value = ''">
+        </label>
       </div>
-      <input type="file" id="upload-files" name="files" multiple class="hidden"
-             accept="{{ supported_extensions|join(',') }}"
-             :disabled="tab !== 'files'" x-ref="fileInput" @change="setFiles($event.target.files)">
-      {# No name: the folder picker only feeds the list above, the form sends
-         the one files input. #}
-      <input type="file" id="upload-folder" webkitdirectory class="hidden"
-             :disabled="tab !== 'files'" @change="setFiles($event.target.files); $event.target.value = ''">
     </div>
     <template x-if="selectedFiles.length > 0">
       <div class="mt-4 space-y-2">
@@ -151,7 +158,7 @@
       </label>
       <label class="toggle-chip">
         <input type="checkbox" name="enable_diarization" value="true" class="sr-only"
-               x-model="diarization" {% if not diarization_available %}disabled{% endif %}>
+               x-model="diarization" {% if not diarization_available %}disabled aria-describedby="diarization-unavailable"{% endif %}>
         {{ icon_users("w-4 h-4 toggle-chip-icon") }}{{ icon_check("w-4 h-4 toggle-chip-check") }}
         {{ labels.UPLOAD_ENABLE_DIARIZATION }}
       </label>
@@ -162,7 +169,7 @@
       </label>
       <label class="toggle-chip">
         <input type="checkbox" name="llm_correction_enabled" value="true" class="sr-only"
-               {% if not llm_correction_available %}disabled{% endif %}>
+               {% if not llm_correction_available %}disabled aria-describedby="llm-correction-unavailable"{% endif %}>
         {{ icon_spell_check("w-4 h-4 toggle-chip-icon") }}{{ icon_check("w-4 h-4 toggle-chip-check") }}
         {{ labels.UPLOAD_ENABLE_LLM_CORRECTION }}
       </label>
@@ -175,10 +182,10 @@
       </button>
     </div>
     {% if not diarization_available %}
-    <p class="text-xs text-muted mt-2">{{ labels.UPLOAD_DIARIZATION_UNAVAILABLE }}</p>
+    <p id="diarization-unavailable" class="text-xs text-muted mt-2">{{ labels.UPLOAD_DIARIZATION_UNAVAILABLE }}</p>
     {% endif %}
     {% if not llm_correction_available %}
-    <p class="text-xs text-muted mt-1">{{ labels.UPLOAD_LLM_CORRECTION_UNAVAILABLE }}</p>
+    <p id="llm-correction-unavailable" class="text-xs text-muted mt-1">{{ labels.UPLOAD_LLM_CORRECTION_UNAVAILABLE }}</p>
     {% endif %}
     <div id="upload-advanced" x-show="advancedOpen" x-cloak
          class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 p-3 rounded-box bg-base-200">
@@ -260,7 +267,11 @@ function uploadForm() {
     get count() { return this.tab === 'url' ? this.urlLines.length : this.selectedFiles.length; },
     // A problem that would make the server refuse the whole submission.
     get blocker() {
-      if (this.tab === 'url') return '';
+      if (this.tab === 'url') {
+        // The server refuses the whole submission past this many lines.
+        const lines = this.urlLines.length;
+        return lines > this.maxBatch ? {{ labels.UPLOAD_URL_EXCEEDS_LIMIT|tojson }}.replace('{limit}', this.maxBatch).replace('{count}', lines) : '';
+      }
       const tooBig = this.selectedFiles.find(f => f.size > this.maxFileSize);
       if (tooBig) return {{ labels.UPLOAD_FILE_TOO_LARGE|tojson }}.replace('{name}', tooBig.name).replace('{limit}', this.formatSize(this.maxFileSize));
       if (this.totalBytes + this.multipartHeadroom > this.maxRequestSize) return {{ labels.UPLOAD_REQUEST_TOO_LARGE|tojson }}.replace('{limit}', this.formatSize(this.maxRequestSize));
@@ -294,7 +305,13 @@ function uploadForm() {
       try { u = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw); } catch (_) { return null; }
       const host = u.hostname.toLowerCase();
       if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be', 'www.youtu.be'].includes(host)) {
-        return u.searchParams.has('list') && !u.searchParams.has('v') ? 'playlist' : 'youtube';
+        // A link that names a video is that video even with list= attached,
+        // as _extract_video_id decides on the server.
+        const parts = u.pathname.split('/');
+        const videoId = ['youtu.be', 'www.youtu.be'].includes(host) ? parts[1]
+          : ['shorts', 'embed'].includes(parts[1]) ? parts[2]
+          : u.searchParams.get('v');
+        return u.pathname === '/playlist' || (u.searchParams.get('list') && !videoId) ? 'playlist' : 'youtube';
       }
       if (/(^|\.)(x|twitter)\.com$/.test(host) && /\/status(es)?\/\d+/.test(u.pathname)) return 'x';
       if (['drive.google.com', 'docs.google.com'].includes(host)) return 'drive';

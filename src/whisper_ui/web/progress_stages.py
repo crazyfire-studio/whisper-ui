@@ -24,6 +24,9 @@ StageState = Literal["done", "current", "pending"]
 # Display order of the stages a user can tell apart. Pipeline stages that
 # finish in seconds fold into the visible stage before them.
 _DISPLAY_ORDER = ("download", "convert", "transcribe", "speakers", "proofread")
+# A current stage reads at most this much, so it never shows 100% while it
+# is still running.
+_CURRENT_CAP = 0.99
 
 
 @dataclass(frozen=True)
@@ -44,7 +47,9 @@ def _display_stage(pipeline_stage: str, *, has_diarization: bool) -> str:
         return "convert"
     if pipeline_stage == "llm_correction":
         return "proofread"
-    if pipeline_stage in ("diarize", "assign_speakers", "postprocess") and has_diarization:
+    # Diarization runs alongside transcription and alignment, so its band is
+    # part of the transcribe stage; "speakers" is the work after both join.
+    if pipeline_stage in ("assign_speakers", "postprocess") and has_diarization:
         return "speakers"
     return "transcribe"
 
@@ -53,9 +58,11 @@ def progress_track(job: Job, progress: float | None, settings: Settings) -> list
     """Return the job's visible stages in order, each marked done, current or pending.
 
     ``progress`` is the overall value in ``[0, 1]`` from the progress hash;
-    ``None`` (queued, no report yet) leaves every stage pending. Diarization
-    and transcription run in parallel and progress only moves forward, so the
-    current stage is the furthest one reached.
+    ``None`` (queued, no report yet) leaves every stage pending. The hash
+    keeps the furthest value either parallel branch reported, so a branch can
+    report the end of the transcribe stage while the other is still running.
+    A stage therefore counts as done only once progress has moved past its
+    end, which happens when the next stage reports.
     """
     bands = build_stage_weights(
         has_download=bool(job.source_url),
@@ -72,10 +79,13 @@ def progress_track(job: Job, progress: float | None, settings: Settings) -> list
     for key in (k for k in _DISPLAY_ORDER if k in spans):
         start, end = spans[key]
         label = labels.PROGRESS_STAGE_LABELS[key]
-        if progress is None or progress < start:
+        # Mirrors the done rule: the next stage starts once progress is past
+        # the previous stage's end, which is this stage's start.
+        if progress is None or progress < start or (progress == start and start > 0):
             track.append(TrackStage(key, label, "pending"))
-        elif progress >= end:
+        elif progress > end or progress >= 1:
             track.append(TrackStage(key, label, "done"))
         else:
-            track.append(TrackStage(key, label, "current", (progress - start) / (end - start)))
+            fraction = min((progress - start) / (end - start), _CURRENT_CAP)
+            track.append(TrackStage(key, label, "current", fraction))
     return track

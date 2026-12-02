@@ -71,12 +71,36 @@ def test_track_places_progress_inside_the_transcribe_stage(tmp_path):
     assert 0 < track[1].fraction < 1
 
 
-@pytest.mark.parametrize("ollama", [True, False])
-def test_track_switches_to_speakers_at_the_diarize_band_start(tmp_path, ollama):
-    diarize_start = build_stage_weights(has_download=False, has_llm=ollama, has_diarization=True)["diarize"][0]
+def _bands(*, ollama: bool):
+    return build_stage_weights(has_download=False, has_llm=ollama, has_diarization=True)
 
-    track = progress_track(_file_job(), diarize_start, _settings(tmp_path, ollama=ollama))
+
+@pytest.mark.parametrize("ollama", [True, False])
+@pytest.mark.parametrize("point", ["start", "end"])
+def test_diarization_reporting_ahead_keeps_transcribe_running(tmp_path, ollama, point):
+    """Diarization runs beside transcription and the hash keeps the larger
+    value, so its band, up to its very end, says nothing about transcription."""
+    diarize = _bands(ollama=ollama)["diarize"]
+    progress = diarize[0] if point == "start" else diarize[1]
+
+    track = progress_track(_file_job(), progress, _settings(tmp_path, ollama=ollama))
+
+    states = {stage.key: stage.state for stage in track}
+    assert (states["transcribe"], states["speakers"]) == ("current", "pending")
+
+
+def test_a_running_stage_never_reads_full(tmp_path):
+    diarize_end = _bands(ollama=True)["diarize"][1]
+
+    track = progress_track(_file_job(), diarize_end, _settings(tmp_path, ollama=True))
+
+    assert track[_keys(track).index("transcribe")].fraction < 1
+
+
+def test_speakers_start_once_the_stage_after_the_join_reports(tmp_path):
+    start, end = _bands(ollama=True)["assign_speakers"]
+
+    track = progress_track(_file_job(), (start + end) / 2, _settings(tmp_path, ollama=True))
 
     states = {stage.key: stage.state for stage in track}
     assert (states["transcribe"], states["speakers"]) == ("done", "current")
-    assert track[_keys(track).index("speakers")].fraction == 0
