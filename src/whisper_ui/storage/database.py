@@ -4,11 +4,11 @@ import dataclasses
 import logging
 import sqlite3
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import TYPE_CHECKING
 
-from whisper_ui.core.constants import SQLITE_BUSY_TIMEOUT_MS
-from whisper_ui.core.models import Job, JobStatus
+from whisper_ui.core.constants import DISPLAY_TIMEZONE, SQLITE_BUSY_TIMEOUT_MS
+from whisper_ui.core.models import DaySummary, Job, JobStatus
 from whisper_ui.storage.migrations import init_db
 
 if TYPE_CHECKING:
@@ -422,42 +422,41 @@ class JobDatabase:
             counts[row["status"]] = row["cnt"]
         return counts
 
-    def count_completed_since(self, since_iso: str, *, owner_id: int | None = None) -> int:
-        if owner_id is not None:
-            row = self._conn.execute(
-                "SELECT COUNT(*) FROM jobs WHERE status = ? AND updated_at >= ? AND owner_id = ?",
-                (JobStatus.COMPLETED.value, since_iso, owner_id),
-            ).fetchone()
-        else:
-            row = self._conn.execute(
-                "SELECT COUNT(*) FROM jobs WHERE status = ? AND updated_at >= ?",
-                (JobStatus.COMPLETED.value, since_iso),
-            ).fetchone()
-        return row[0]
+    def daily_summary(
+        self, days: int = 7, *, owner_id: int | None = None, now: datetime | None = None
+    ) -> list[DaySummary]:
+        """Return one summary per calendar day in DISPLAY_TIMEZONE, oldest first, ending today.
 
-    def count_completed_by_day(self, days: int = 7, *, owner_id: int | None = None) -> list[int]:
-        """Return completed-job counts for the last `days` days, oldest first.
-
-        Uses updated_at because that is when a job transitions to COMPLETED;
-        created_at is the upload moment. The buckets are inclusive of the
-        current calendar day in UTC. Length is exactly `days` so the
-        sparkline renderer can rely on a fixed-width input.
+        A job counts on the day of its updated_at, when it became COMPLETED or
+        FAILED; a failed job that is later retried leaves the failed count.
+        Always returns exactly ``days`` entries so a chart can rely on its width.
+        Pass ``owner_id`` to count one user's jobs; ``now`` is for tests.
         """
-        today_utc = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-        start_day = today_utc - timedelta(days=days - 1)
-        params: list = [JobStatus.COMPLETED.value, start_day.isoformat()]
-        sql = "SELECT substr(updated_at, 1, 10) AS day, COUNT(*) FROM jobs WHERE status = ? AND updated_at >= ?"
+        today = (now or datetime.now(UTC)).astimezone(DISPLAY_TIMEZONE).date()
+        first_day = today - timedelta(days=days - 1)
+        since = datetime.combine(first_day, time.min, tzinfo=DISPLAY_TIMEZONE).astimezone(UTC).isoformat()
+        sql = "SELECT status, updated_at, duration FROM jobs WHERE status IN (?, ?) AND updated_at >= ?"
+        params: list = [JobStatus.COMPLETED.value, JobStatus.FAILED.value, since]
         if owner_id is not None:
             sql += " AND owner_id = ?"
             params.append(owner_id)
-        sql += " GROUP BY day"
-        rows = self._conn.execute(sql, params).fetchall()
-        counts_by_day = {row[0]: row[1] for row in rows}
-        result = []
-        for offset in range(days):
-            day = (start_day + timedelta(days=offset)).date().isoformat()
-            result.append(counts_by_day.get(day, 0))
-        return result
+        totals = {first_day + timedelta(days=offset): [0, 0, 0.0] for offset in range(days)}
+        for row in self._conn.execute(sql, params):
+            finished = datetime.fromisoformat(row["updated_at"])
+            if finished.tzinfo is None:
+                finished = finished.replace(tzinfo=UTC)
+            bucket = totals.get(finished.astimezone(DISPLAY_TIMEZONE).date())
+            if bucket is None:
+                continue
+            if row["status"] == JobStatus.COMPLETED.value:
+                bucket[0] += 1
+                bucket[2] += row["duration"] or 0.0
+            else:
+                bucket[1] += 1
+        return [
+            DaySummary(day=day, completed=completed, failed=failed, completed_audio_seconds=seconds)
+            for day, (completed, failed, seconds) in totals.items()
+        ]
 
     def has_active_jobs(self, *, owner_id: int | None = None) -> bool:
         if owner_id is not None:

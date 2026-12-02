@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from typing import Any
 
@@ -54,6 +54,16 @@ class TranscriptResult:
             language=data.get("language", "zh"),
             duration=data.get("duration", 0.0),
         )
+
+
+@dataclass(frozen=True)
+class DaySummary:
+    """Jobs that reached a final status on one calendar day in DISPLAY_TIMEZONE."""
+
+    day: date
+    completed: int = 0
+    failed: int = 0
+    completed_audio_seconds: float = 0.0
 
 
 @dataclass
