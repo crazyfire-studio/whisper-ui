@@ -11,8 +11,8 @@
   {% endif %}
   <strong class="truncate flex-1 min-w-0 text-sm">{{ job.filename }}</strong>
   <span class="badge badge-sm gap-1
-    {% if job.status.value == 'queued' %}badge-info
-    {% elif job.status.value == 'processing' %}badge-warning
+    {% if job.status.value == 'queued' %}badge-ghost
+    {% elif job.status.value == 'processing' %}badge-info
     {% elif job.status.value == 'completed' %}badge-success
     {% elif job.status.value == 'failed' %}badge-error
     {% else %}badge-ghost{% endif %}">

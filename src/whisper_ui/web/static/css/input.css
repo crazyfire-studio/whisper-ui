@@ -162,18 +162,19 @@
   width: 0;
 }
 
-/* Status accent border colors for job cards */
+/* Status accent border colors for job cards, from the theme's status fills so
+   they follow light/dark. Queued is neutral; only processing is blue. */
 .border-status-queued {
-  border-left-color: oklch(62% 0.15 240);
+  border-left-color: var(--color-line-strong);
 }
 .border-status-processing {
-  border-left-color: oklch(72% 0.18 80);
+  border-left-color: var(--color-info);
 }
 .border-status-completed {
-  border-left-color: oklch(52% 0.13 168);
+  border-left-color: var(--color-success);
 }
 .border-status-failed {
-  border-left-color: oklch(58% 0.2 25);
+  border-left-color: var(--color-error);
 }
 
 /* Alert accent bar — a left bar (position + width) layered on the daisyUI soft

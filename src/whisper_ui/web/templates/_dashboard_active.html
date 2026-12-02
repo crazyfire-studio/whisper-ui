@@ -77,7 +77,7 @@
         <div class="flex items-center justify-between gap-4 mb-2">
           <span class="font-medium truncate flex-1 min-w-0">{{ job.filename }}</span>
           <span class="badge badge-sm
-            {% if job.status.value == 'processing' %}badge-warning{% else %}badge-info{% endif %}">
+            {% if job.status.value == 'processing' %}badge-info{% else %}badge-ghost{% endif %}">
             {{ labels.STATUS_LABELS[job.status.value] }}
           </span>
         </div>
