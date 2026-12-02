@@ -649,6 +649,13 @@ class TestJobsRoutes:
         assert resp.status_code == 200
         assert f'id="job-{job.id}"' in resp.text
 
+    def test_retranscribe_dialog_takes_the_speaker_limit_from_the_server(self, client, db, filestore):
+        _create_completed_job(db, filestore)
+
+        html = client.get("/jobs").text
+
+        assert f'x-model.number="numSpeakers" min="0" max="{MAX_NUM_SPEAKERS}"' in html
+
     def test_jobs_page_shows_re_transcribe_for_completed_job(self, client, db, filestore):
         _create_completed_job(db, filestore)
         resp = client.get("/jobs")
