@@ -1,0 +1,25 @@
+{% from "_icons.html" import icon_activity, icon_circle_alert, icon_rotate_ccw %}
+{% from "_progress.html" import progress_track %}
+{# Progress card of viewer.html for a job without a transcript yet. It
+   refetches itself from GET /viewer/{id}/progress every 5 s while the job
+   runs and after a retry; that route reloads the page once the transcript
+   is ready. #}
+{%- set failed = job.status.value == 'failed' -%}
+{%- set current = (track|selectattr('state', 'equalto', 'current')|list or [none])[0] -%}
+<section id="viewer-progress" class="card bg-base-100 border border-line p-4 sm:p-6 flex flex-col gap-3"
+         aria-labelledby="progress-title" hx-get="/viewer/{{ job.id }}/progress" hx-swap="outerHTML"
+         hx-trigger="{% if not failed %}every 5s, {% endif %}refreshJobList from:body">
+  {% if failed %}
+  <h2 id="progress-title" class="inline-flex items-center gap-2 text-lg font-bold">{{ icon_circle_alert("w-5 h-5 text-error") }}{{ labels.VIEWER_FAILED }}</h2>
+  {% if job.error %}<p class="text-muted break-words">{{ job.error[:300] }}</p>{% endif %}
+  <button type="button" class="btn btn-primary gap-2 self-start" hx-post="/jobs/{{ job.id }}/retry" hx-swap="none" hx-disabled-elt="this">{{ icon_rotate_ccw("w-4 h-4") }}{{ labels.JOBS_RETRY }}</button>
+  {% else %}
+  <h2 id="progress-title" class="inline-flex items-center gap-2 text-lg font-bold">{{ icon_activity("w-5 h-5 text-info") }}{{ labels.VIEWER_IN_PROGRESS }}</h2>
+  <p class="text-muted">{{ labels.VIEWER_IN_PROGRESS_HINT }}</p>
+  {{ progress_track(track) }}
+  <p class="text-sm" role="status">
+    {%- if current %}<strong class="font-medium tabular-nums">{{ current.label }} {{ (current.fraction * 100)|int }}%</strong>
+    {%- else %}{{ labels.STATUS_LABELS[job.status.value] }}{% endif -%}
+  </p>
+  {% endif %}
+</section>

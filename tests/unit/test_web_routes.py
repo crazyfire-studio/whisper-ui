@@ -1205,6 +1205,83 @@ class TestViewerRoutes:
         assert resp.text.count("</svg>SPEAKER_00</strong>") == 1
         assert resp.text.count("</svg>SPEAKER_01</strong>") == 1
 
+    def test_viewer_shows_a_running_jobs_progress_and_refreshes_it(self, client, db):
+        job = Job(filename="running.m4a", status=JobStatus.PROCESSING)
+        db.insert_job(job)
+        progress = {job.id: {"progress": "0.5"}}
+        with patch("whisper_ui.web.routes.viewer.RedisProgressReporter.get_progress_batch", return_value=progress):
+            resp = client.get(f"/viewer/{job.id}")
+
+        assert resp.status_code == 200
+        assert ui_labels.VIEWER_IN_PROGRESS in resp.text
+        assert f'hx-get="/viewer/{job.id}/progress"' in resp.text
+        assert 'hx-trigger="every 5s, refreshJobList from:body"' in resp.text
+        assert ui_labels.PROGRESS_STAGE_LABELS["transcribe"] in resp.text
+
+    def test_viewer_says_a_queued_job_is_waiting(self, client, db):
+        job = Job(filename="waiting.m4a", status=JobStatus.QUEUED)
+        db.insert_job(job)
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert ui_labels.VIEWER_IN_PROGRESS in resp.text
+        assert f'role="status">{ui_labels.STATUS_LABELS["queued"]}</p>' in resp.text
+
+    def test_viewer_offers_a_retry_for_a_failed_job(self, client, db):
+        job = Job(filename="broken.m4a", status=JobStatus.FAILED, error="ffmpeg could not read the file")
+        db.insert_job(job)
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert ui_labels.VIEWER_FAILED in resp.text
+        assert "ffmpeg could not read the file" in resp.text
+        assert f'hx-post="/jobs/{job.id}/retry"' in resp.text
+        assert 'hx-trigger="refreshJobList from:body"' in resp.text
+
+    def test_viewer_progress_fragment_renders_the_card_while_running(self, client, db):
+        job = Job(filename="running.m4a", status=JobStatus.PROCESSING)
+        db.insert_job(job)
+
+        resp = client.get(f"/viewer/{job.id}/progress")
+
+        assert resp.status_code == 200
+        assert 'id="viewer-progress"' in resp.text
+        assert "HX-Refresh" not in resp.headers
+
+    def test_viewer_progress_fragment_reloads_the_page_once_the_job_completes(self, client, db, filestore):
+        job = _create_completed_job(db, filestore)
+
+        resp = client.get(f"/viewer/{job.id}/progress")
+
+        assert resp.headers["HX-Refresh"] == "true"
+
+    def test_viewer_progress_fragment_reveals_nothing_about_another_users_job(self, client, db, test_admin):
+        job = Job(filename="private.m4a", status=JobStatus.PROCESSING, owner_id=test_admin.id)
+        db.insert_job(job)
+
+        resp = client.get(f"/viewer/{job.id}/progress")
+
+        assert resp.headers["HX-Refresh"] == "true"
+        assert "private.m4a" not in resp.text
+
+    def test_viewer_explains_a_missing_transcript_file(self, client, db):
+        job = Job(filename="lost.m4a", status=JobStatus.COMPLETED)
+        db.insert_job(job)
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert ui_labels.VIEWER_RESULT_MISSING_HINT in resp.text
+        assert f'href="/viewer/{job.id}"' in resp.text
+
+    def test_viewer_gives_another_users_job_the_not_found_page(self, client, db, test_admin):
+        job = Job(filename="private.m4a", status=JobStatus.COMPLETED, owner_id=test_admin.id)
+        db.insert_job(job)
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert ui_labels.VIEWER_NOT_FOUND_TITLE in resp.text
+        assert "private.m4a" not in resp.text
+
     def test_viewer_not_found(self, client):
         resp = client.get("/viewer/00000000000000000000000000000000")
         assert resp.status_code == 200

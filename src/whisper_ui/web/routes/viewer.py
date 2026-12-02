@@ -17,13 +17,16 @@ from whisper_ui.web.deps import (
     CurrentUserDep,
     DbDep,
     FileStoreDep,
+    RedisDep,
     SettingsDep,
     make_content_disposition,
     templates,
 )
 from whisper_ui.web.flash import set_flash
+from whisper_ui.web.progress_stages import progress_track
 from whisper_ui.web.timeline import OTHER_SPEAKER_CLASS, speaker_shares, timeline_turns
 from whisper_ui.web.validation import validate_hex_id
+from whisper_ui.worker.progress import RedisProgressReporter
 
 _MEDIA_MIME_TYPES: dict[str, str] = {
     ".mp4": "video/mp4",
@@ -75,9 +78,36 @@ async def viewer_redirect():
     return RedirectResponse("/jobs", status_code=302)
 
 
+def _progress_context(job, redis, settings) -> dict:
+    """What ``_viewer_progress.html`` needs for an unfinished or failed job."""
+    reported = RedisProgressReporter.get_progress_batch(redis, [job.id]).get(job.id, {}).get("progress")
+    progress = float(reported) if reported is not None else None
+    return {"job": job, "progress": progress or 0.0, "track": progress_track(job, progress, settings)}
+
+
+@router.get("/viewer/{job_id}/progress", response_class=HTMLResponse)
+async def viewer_progress_fragment(
+    request: Request, db: DbDep, redis: RedisDep, settings: SettingsDep, user: CurrentUserDep, job_id: str
+):
+    """Refresh the progress card; once the job is done or gone, reload the page to show the outcome."""
+    validate_hex_id(job_id, "job_id")
+    job = db.get_job(job_id, owner_id=owner_filter(user))
+    if job is None or job.status == JobStatus.COMPLETED:
+        return Response(status_code=200, headers={"HX-Refresh": "true"})
+    return templates.TemplateResponse(
+        request=request, name="_viewer_progress.html", context=_progress_context(job, redis, settings)
+    )
+
+
 @router.get("/viewer/{job_id}", response_class=HTMLResponse)
 async def viewer_page(
-    request: Request, db: DbDep, filestore: FileStoreDep, settings: SettingsDep, user: CurrentUserDep, job_id: str
+    request: Request,
+    db: DbDep,
+    redis: RedisDep,
+    filestore: FileStoreDep,
+    settings: SettingsDep,
+    user: CurrentUserDep,
+    job_id: str,
 ):
     validate_hex_id(job_id, "job_id")
 
@@ -124,6 +154,7 @@ async def viewer_page(
             "media_format": media_path.suffix.lstrip(".").upper() if media_available else "",
             "timeline": timeline_turns(result.segments, speaker_colors, result.duration) if result else [],
             "speaker_shares": speaker_shares(result.segments, speaker_colors) if result else [],
+            **(_progress_context(job, redis, settings) if error == "not_completed" else {}),
             **retranscribe_context(settings),
         },
     )
