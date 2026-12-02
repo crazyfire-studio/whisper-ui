@@ -54,6 +54,8 @@ def _active_context(db, redis, settings, owner_id: int | None) -> dict:
         "lanes": lanes,
         "progress_tracks": tracks,
         "queued_jobs": queued,
+        # Counted separately: the lanes show at most _RUNNING_SHOWN jobs.
+        "processing_count": db.count_jobs(status=JobStatus.PROCESSING.value, owner_id=owner_id),
         "queued_count": db.count_jobs(status=JobStatus.QUEUED.value, owner_id=owner_id),
     }
 

@@ -253,6 +253,17 @@ class TestDashboardRoutes:
             < html.index(f'id="dashboard-active-{downloading.id}"')
         )
 
+    def test_active_section_counts_every_running_job_beyond_the_ones_it_shows(self, client, db):
+        for i in range(7):
+            db.insert_job(Job(filename=f"run-{i}.m4a", status=JobStatus.PROCESSING))
+
+        html = client.get("/dashboard/active").text
+
+        assert ui_labels.HOME_ACTIVE_COUNT.format(count=7) in html
+        assert html.count('id="dashboard-active-') == 5
+        assert ui_labels.HOME_PROCESSING_MORE.format(count=2) in html
+        assert 'href="/jobs?status=processing"' in html
+
     def test_active_section_lists_the_oldest_queued_jobs_first(self, client, db):
         for name, created in [("third", "2026-12-02T03"), ("first", "2026-12-02T01"), ("second", "2026-12-02T02")]:
             job = Job(filename=name, status=JobStatus.QUEUED)
