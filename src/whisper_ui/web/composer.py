@@ -47,4 +47,5 @@ def retranscribe_context(settings: Settings) -> dict:
         "whisper_models": WHISPER_MODELS,
         "diarization_available": settings.diarization_available,
         "llm_correction_available": settings.llm_correction_available,
+        "max_num_speakers": MAX_NUM_SPEAKERS,
     }

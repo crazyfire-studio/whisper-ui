@@ -19,13 +19,16 @@
     <span class="contents" x-show="!playing">{{ icon_play("w-5 h-5") }}</span>
     <span class="contents" x-show="playing" x-cloak>{{ icon_pause("w-5 h-5") }}</span>
   </button>
-  <span class="player-time"><span x-text="formatTime(t)">{{ 0|format_time }}</span><span class="text-muted">／{{ result.duration|format_time }}</span></span>
+  <span class="player-time"><span x-text="formatTime(t)">{{ 0|format_time }}</span><span class="text-muted" x-text="'／' + formatTime(duration)">／{{ result.duration|format_time }}</span></span>
   {% endif %}
 
   <div class="player-strip" role="slider" tabindex="0"
        aria-label="{{ labels.VIEWER_TIMELINE if media_available else labels.VIEWER_TIMELINE_STATIC }}"
-       aria-valuemin="0" aria-valuemax="{{ result.duration|int }}" aria-valuenow="0"
-       :aria-valuenow="Math.round(t)" :aria-valuetext="formatTime(t) + '／' + formatTime(duration)"
+       {#- Total and position follow the player's duration, which the media's
+           metadata can correct, rounded alike so the position never passes it. #}
+       aria-valuemin="0" aria-valuemax="{{ result.duration|round|int }}" aria-valuenow="0"
+       :aria-valuemax="Math.round(duration)" :aria-valuenow="Math.min(Math.round(t), Math.round(duration))"
+       :aria-valuetext="formatTime(t) + '／' + formatTime(duration)"
        @pointerdown="seekToPointer($event)" @keydown="seekByKey($event)">
     {%- for turn in timeline %}
     <span class="player-turn {{ turn.color_class }}" style="left: {{ turn.left }}%; width: max(1px, calc({{ turn.width }}% - 2px))"></span>

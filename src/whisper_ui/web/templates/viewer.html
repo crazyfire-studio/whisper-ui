@@ -48,7 +48,7 @@
 {% if media_available or timeline %}{% include "_viewer_player.html" %}{% endif %}
 
 {% if result.segments %}
-<div class="v-grid">
+<div class="v-grid{% if speaker_shares|length > 1 %} has-side{% endif %}">
 {% if speaker_shares|length > 1 %}
 <aside class="v-side" aria-label="{{ labels.VIEWER_SPEAKERS }}">{% include "_viewer_speakers.html" %}</aside>
 {% endif %}
@@ -57,7 +57,9 @@
      x-init="initPlayer()"
 @keydown.window="
   const tag = document.activeElement.tagName;
-  const inField = tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement.isContentEditable;
+  {# Form controls and an open dialog (re-transcribe) keep their own keys:
+     arrows must move a select, not the transcript. #}
+  const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || document.activeElement.isContentEditable || !!document.querySelector('dialog[open]');
   if ($event.key === '/' && !inField) { $event.preventDefault(); focusSearch(); }
   else if ($event.key === 'Escape' && document.activeElement.matches('input[type=search]')) { clearSearch(); document.activeElement.blur(); }
   else if (!inField && $event.key === 'ArrowDown') { $event.preventDefault(); navigateSegments(1); }
@@ -108,7 +110,11 @@
     <h2 class="text-lg font-bold">{{ labels.VIEWER_NO_SPEECH }}</h2>
     <p class="text-muted max-w-lg">{{ labels.VIEWER_NO_SPEECH_HINT.format(language=LANGUAGE_LABELS.get(result.language, result.language)) }}</p>
     <div class="flex flex-wrap justify-center gap-2 mt-2">
+      {% if can_retranscribe %}
       <button type="button" class="btn btn-primary gap-2" @click="{{ open_retranscribe(job) }}" x-data>{{ icon_rotate_ccw("w-4 h-4") }}{{ labels.VIEWER_RETRANSCRIBE }}</button>
+      {% else %}
+      <p class="text-sm text-muted">{{ labels.VIEWER_RETRANSCRIBE_SOURCE_GONE }}</p>
+      {% endif %}
       {% if media_available %}
       <a href="/viewer/{{ job.id }}/media" class="btn btn-outline gap-2" download>{{ icon_download("w-4 h-4") }}{{ labels.VIEWER_DOWNLOAD }}{{ labels.VIEWER_MEDIA_VIDEO if media_is_video else labels.VIEWER_MEDIA_AUDIO }}</a>
       {% endif %}
