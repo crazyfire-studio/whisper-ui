@@ -34,6 +34,18 @@ def test_a_new_speaker_starts_a_new_turn():
     ]
 
 
+def test_speakers_sharing_the_neutral_color_keep_separate_turns():
+    colors = {"SPEAKER_08": "speaker-other", "SPEAKER_09": "speaker-other"}
+    segments = [
+        Segment(start=0.0, end=10.0, text="a", speaker="SPEAKER_08"),
+        Segment(start=10.5, end=20.0, text="b", speaker="SPEAKER_09"),
+    ]
+
+    turns = timeline_turns(segments, colors, 100.0)
+
+    assert [turn.left for turn in turns] == [0.0, 10.5]
+
+
 def test_a_long_pause_splits_one_speakers_turn():
     segments = [
         Segment(start=0.0, end=10.0, text="a", speaker="SPEAKER_00"),

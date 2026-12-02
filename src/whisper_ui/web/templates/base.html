@@ -50,9 +50,8 @@
     Alpine.store('nav', { activePage: '{{ active_page }}' });
 
     // Batch-group expand/collapse state, keyed by group_key. Held here (not
-    // in the DOM) so it is the single source of truth: an idiomorph poll,
-    // a filter swap, or an hx-boost navigation never resets what the user
-    // expanded. isOpen falls back to the server-provided default only until
+    // in the DOM) so it is the single source of truth: an idiomorph poll or a
+    // filter swap never resets what the user expanded. isOpen falls back to the server-provided default only until
     // the user first toggles the group, after which the store wins (so a
     // batch finishing does not auto-collapse a group the user opened).
     Alpine.store('batchCollapse', {
@@ -114,8 +113,8 @@
   {% include "_toast.html" %}
 
   {# Server-side flash messages. Consumed once per full-page load (htmx
-     partial fetches and hx-boosted swaps send HX-Request and are skipped, so
-     a poll or fragment never pops a pending flash). The payload rides in a
+     partial fetches send HX-Request and are skipped, so a poll or fragment
+     never pops a pending flash). The payload rides in a
      JSON <script> element rather than the x-init attribute to avoid the
      tojson-in-double-quoted-attribute breakage hit in v2.3.1. #}
   {% set flashes = consume_flash(request) if not request.headers.get('hx-request') else [] %}
@@ -155,19 +154,6 @@
         loader.style.opacity = '0';
         setTimeout(() => { loader.style.width = '0'; }, 300);
       }, 200);
-    });
-
-    // Update nav active state after hx-boost navigation
-    document.body.addEventListener('htmx:pushedIntoHistory', function(evt) {
-      const path = evt.detail.path;
-      const nav = Alpine.store('nav');
-      if (nav) {
-        if (path === '/') nav.activePage = 'dashboard';
-        else if (path.startsWith('/admin/users')) nav.activePage = 'admin_users';
-        else if (path.startsWith('/admin/jobs')) nav.activePage = 'admin_jobs';
-        else if (path.startsWith('/jobs') || path.startsWith('/viewer')) nav.activePage = 'jobs';
-        else nav.activePage = '';
-      }
     });
 
     // Listen for HX-Trigger showToast events

@@ -101,3 +101,13 @@ def test_hiding_a_speaker_hides_their_lines_and_fades_their_turns(page: Page) ->
     assert not page.locator("#hidden-line").is_visible()
     assert page.locator("#shown-line").is_visible()
     assert page.locator("#faded-turn").evaluate("el => getComputedStyle(el).opacity") == "0.2"
+
+
+def test_a_file_picker_is_focusable_and_shows_its_focus_on_the_label(page: Page) -> None:
+    page.goto(_HARNESS.resolve().as_uri())
+    for _ in range(30):
+        page.keyboard.press("Tab")
+        if page.evaluate("document.activeElement.id") == "picker-input":
+            break
+    assert page.evaluate("document.activeElement.id") == "picker-input"
+    assert page.locator("#picker").evaluate("el => getComputedStyle(el).outlineStyle") != "none"

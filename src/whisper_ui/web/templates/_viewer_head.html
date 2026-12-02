@@ -91,10 +91,16 @@
     {% endif %}
 
     {% call menu("more-menu", icon_ellipsis("w-4 h-4"), "btn btn-ghost btn-square", aria_label=labels.VIEWER_MORE) %}
+    {% if can_retranscribe %}
     <button type="button" class="menu-item"
             @click="open = false; {{ open_retranscribe(job) }}">
       {{ icon_rotate_ccw("w-4 h-4") }}<span>{{ labels.VIEWER_RETRANSCRIBE }}</span><small>{{ labels.VIEWER_RETRANSCRIBE_HINT }}</small>
     </button>
+    {% else %}
+    <button type="button" class="menu-item" disabled>
+      {{ icon_rotate_ccw("w-4 h-4") }}<span>{{ labels.VIEWER_RETRANSCRIBE }}</span><small>{{ labels.VIEWER_RETRANSCRIBE_SOURCE_GONE }}</small>
+    </button>
+    {% endif %}
     {% endcall %}
   </div>
 </div>

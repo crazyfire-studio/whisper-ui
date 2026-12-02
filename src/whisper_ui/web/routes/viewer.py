@@ -123,6 +123,9 @@ async def viewer_page(
             "media_format": media_path.suffix.lstrip(".").upper() if media_available else "",
             "timeline": timeline_turns(result.segments, speaker_colors, result.duration) if result else [],
             "speaker_shares": speaker_shares(result.segments, speaker_colors) if result else [],
+            # An upload re-runs from its own audio, which retention may have
+            # removed; a URL job downloads again (jobs.re_transcribe_job).
+            "can_retranscribe": job is not None and (bool(job.source_url) or media_available),
             **retranscribe_context(settings),
         },
     )
