@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon_arrow_left, icon_circle_alert, icon_cpu, icon_download, icon_file_x, icon_languages, icon_rotate_ccw, icon_volume_x %}
+{% from "_icons.html" import icon_arrow_left, icon_circle_alert, icon_download, icon_file_x, icon_rotate_ccw, icon_volume_x %}
 {% from "_alert.html" import alert %}
 {% from "_retranscribe_event.html" import open_retranscribe %}
 {% from "_speaker_marks.html" import speaker_mark_defs %}
@@ -23,17 +23,7 @@
   </div>
 </section>
 {% elif error == 'not_completed' %}
-<div class="flex flex-col gap-4">
-  <div class="flex flex-col gap-2">
-    <h1 class="v-title">{{ job.filename }}</h1>
-    <div class="chips">
-      <span class="badge badge-sm badge-soft {{ 'badge-error' if job.status.value == 'failed' else 'badge-info' if job.status.value == 'processing' else 'badge-ghost' }}">{{ labels.STATUS_LABELS[job.status.value] }}</span>
-      <span class="chip">{{ icon_languages("w-3.5 h-3.5") }}{{ LANGUAGE_LABELS.get(job.language, job.language) }}</span>
-      <span class="chip">{{ icon_cpu("w-3.5 h-3.5") }}{{ job.model_name }}</span>
-    </div>
-  </div>
-  {% include "_viewer_progress.html" %}
-</div>
+{% include "_viewer_progress.html" %}
 {% elif error == 'no_result' %}
 <section class="card bg-base-100 border border-line">
   <div class="empty-state">

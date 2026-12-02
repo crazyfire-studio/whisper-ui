@@ -1,14 +1,23 @@
-{% from "_icons.html" import icon_activity, icon_circle_alert, icon_rotate_ccw %}
+{% from "_icons.html" import icon_activity, icon_circle_alert, icon_cpu, icon_languages, icon_rotate_ccw %}
 {% from "_progress.html" import progress_track %}
-{# Progress card of viewer.html for a job without a transcript yet. It
-   refetches itself from GET /viewer/{id}/progress every 5 s while the job
-   runs and after a retry; that route reloads the page once the transcript
-   is ready. #}
+{# Title, status and progress of viewer.html for a job without a transcript
+   yet. The whole block refetches itself from GET /viewer/{id}/progress every
+   5 s while the job runs and after a retry, so the status badge and the card
+   never disagree; that route reloads the page once the transcript is ready. #}
 {%- set failed = job.status.value == 'failed' -%}
 {%- set current = (track|selectattr('state', 'equalto', 'current')|list or [none])[0] -%}
-<section id="viewer-progress" class="card bg-base-100 border border-line p-4 sm:p-6 flex flex-col gap-3"
-         aria-labelledby="progress-title" hx-get="/viewer/{{ job.id }}/progress" hx-swap="outerHTML"
-         hx-trigger="{% if not failed %}every 5s, {% endif %}refreshJobList from:body">
+<div id="viewer-progress" class="flex flex-col gap-4"
+     hx-get="/viewer/{{ job.id }}/progress" hx-swap="outerHTML"
+     hx-trigger="{% if not failed %}every 5s, {% endif %}refreshJobList from:body">
+<div class="flex flex-col gap-2">
+  <h1 class="v-title">{{ job.filename }}</h1>
+  <div class="chips">
+    <span class="badge badge-sm badge-soft {{ 'badge-error' if failed else 'badge-info' if job.status.value == 'processing' else 'badge-ghost' }}">{{ labels.STATUS_LABELS[job.status.value] }}</span>
+    <span class="chip">{{ icon_languages("w-3.5 h-3.5") }}{{ LANGUAGE_LABELS.get(job.language, job.language) }}</span>
+    <span class="chip">{{ icon_cpu("w-3.5 h-3.5") }}{{ job.model_name }}</span>
+  </div>
+</div>
+<section class="card bg-base-100 border border-line p-4 sm:p-6 flex flex-col gap-3" aria-labelledby="progress-title">
   {% if failed %}
   <h2 id="progress-title" class="inline-flex items-center gap-2 text-lg font-bold">{{ icon_circle_alert("w-5 h-5 text-error") }}{{ labels.VIEWER_FAILED }}</h2>
   {% if job.error %}<p class="text-muted break-words">{{ job.error[:300] }}</p>{% endif %}
@@ -23,3 +32,4 @@
   </p>
   {% endif %}
 </section>
+</div>

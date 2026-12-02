@@ -1332,6 +1332,20 @@ class TestViewerRoutes:
         assert 'id="viewer-progress"' in resp.text
         assert "HX-Refresh" not in resp.headers
 
+    def test_viewer_progress_fragment_carries_the_status_badge(self, client, db):
+        """After a retry the card turns to the new run; the badge must turn with it."""
+        job = Job(filename="broken.m4a", status=JobStatus.FAILED, error="test error")
+        db.insert_job(job)
+        with patch("whisper_ui.web.routes.jobs.enqueue_pipeline"):
+            client.post(f"/jobs/{job.id}/retry")
+
+        html = client.get(f"/viewer/{job.id}/progress").text
+
+        assert html.lstrip().startswith('<div id="viewer-progress"')
+        assert f">{ui_labels.STATUS_LABELS['queued']}</span>" in html
+        assert ui_labels.VIEWER_IN_PROGRESS in html
+        assert ui_labels.STATUS_LABELS["failed"] not in html
+
     def test_viewer_progress_fragment_reloads_the_page_once_the_job_completes(self, client, db, filestore):
         job = _create_completed_job(db, filestore)
 
