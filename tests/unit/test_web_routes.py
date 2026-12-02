@@ -1374,6 +1374,42 @@ class TestViewerRoutes:
         assert f'href="/viewer/{job.id}/media"' in resp.text
         assert ui_labels.VIEWER_MEDIA_VIDEO in resp.text
 
+    def test_viewer_player_plays_the_media_with_a_speaker_timeline(self, client, db, filestore):
+        segments = [
+            Segment(start=0.0, end=4.0, text="a", speaker="SPEAKER_00"),
+            Segment(start=4.0, end=8.0, text="b", speaker="SPEAKER_01"),
+        ]
+        job = _create_transcript(db, filestore, segments)
+        media = filestore.prepare_upload_path(job.id, "audio.m4a")
+        media.write_bytes(b"fake m4a")
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert 'x-data="viewerPlayer(8.0)"' in resp.text
+        assert '<audio id="media-player"' in resp.text
+        assert f'aria-label="{ui_labels.VIEWER_PLAY}"' in resp.text
+        assert 'role="slider"' in resp.text
+        assert resp.text.count('class="player-turn speaker-') == 2
+        assert ui_labels.VIEWER_MEDIA_GONE not in resp.text
+
+    def test_viewer_without_media_keeps_the_timeline_to_jump_through_the_text(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=4.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert ui_labels.VIEWER_MEDIA_GONE in resp.text
+        assert 'class="player is-static"' in resp.text
+        assert f'aria-label="{ui_labels.VIEWER_TIMELINE_STATIC}"' in resp.text
+        assert "media-player" not in resp.text.split('class="player is-static"')[1].split("</section>")[0]
+
+    def test_viewer_space_shortcut_leaves_a_focused_button_alone(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        shortcut_line = next(line for line in resp.text.splitlines() if "togglePlayPause();" in line)
+        assert "tag !== 'BUTTON'" in shortcut_line
+
     def test_viewer_header_lists_the_transcripts_facts(self, client, db, filestore):
         segments = [
             Segment(start=0.0, end=1.0, text="a", speaker="SPEAKER_00"),

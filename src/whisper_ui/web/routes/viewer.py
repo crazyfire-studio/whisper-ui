@@ -22,6 +22,7 @@ from whisper_ui.web.deps import (
     templates,
 )
 from whisper_ui.web.flash import set_flash
+from whisper_ui.web.timeline import timeline_turns
 from whisper_ui.web.validation import validate_hex_id
 
 _MEDIA_MIME_TYPES: dict[str, str] = {
@@ -116,6 +117,7 @@ async def viewer_page(
             "media_available": media_available,
             "media_is_video": media_is_video,
             "media_format": media_path.suffix.lstrip(".").upper() if media_available else "",
+            "timeline": timeline_turns(result.segments, speaker_colors, result.duration) if result else [],
             **retranscribe_context(settings),
         },
     )

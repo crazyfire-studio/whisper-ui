@@ -27,31 +27,24 @@
 
 {# Transcript display #}
 {% if result %}
-<div class="flex flex-col gap-4 mb-4">
-  {% include "_viewer_head.html" %}
-  {% if job.quality_warning %}{{ alert('warning', job.quality_warning) }}{% endif %}
-</div>
+<div class="flex flex-col gap-4">
+{% include "_viewer_head.html" %}
+{% if job.quality_warning %}{{ alert('warning', job.quality_warning) }}{% endif %}
+{% if not media_available and result.segments %}{{ alert('info', labels.VIEWER_MEDIA_GONE) }}{% endif %}
 
-{% if media_available %}
+{% if media_is_video %}
 <div class="player-wrapper">
-  {% if media_is_video %}
   <video id="media-player" controls preload="metadata">
     <source src="/viewer/{{ job.id }}/media">
     <p>{{ labels.VIEWER_PLAYER_UNAVAILABLE }}</p>
   </video>
-  {% else %}
-  <audio id="media-player" controls preload="metadata" class="p-2">
-    <source src="/viewer/{{ job.id }}/media">
-    <p>{{ labels.VIEWER_PLAYER_UNAVAILABLE }}</p>
-  </audio>
-  {% endif %}
 </div>
 {% endif %}
+{% if media_available or timeline %}{% include "_viewer_player.html" %}{% endif %}
 
 {% if result.segments %}
 {% set _speaker_glyphs = ['●', '▲', '■', '◆', '★', '✦', '◉', '♦'] %}
-<div class="{{ 'has-player' if media_available else '' }}"
-     x-data="viewerData({{ result.segments|length }})"
+<div x-data="viewerData({{ result.segments|length }})"
      x-init="initPlayer()"
 @keydown.window="
   const tag = document.activeElement.tagName;
@@ -62,12 +55,13 @@
   else if (!inField && $event.key === 'ArrowUp') { $event.preventDefault(); navigateSegments(-1); }
   {# Bare c only: Ctrl+C / Cmd+C is the user copying their own selection and must not be hijacked. #}
   else if (!inField && !$event.ctrlKey && !$event.metaKey && ($event.key === 'c' || $event.key === 'C')) { copyActive(); }
-  else if (!inField && $event.key === ' ' && document.getElementById('media-player')) { $event.preventDefault(); togglePlayPause(); }
+  {# A focused button already acts on Space. #}
+  else if (!inField && tag !== 'BUTTON' && $event.key === ' ' && document.getElementById('media-player')) { $event.preventDefault(); togglePlayPause(); }
   else if (!inField && ($event.key === 'j' || $event.key === 'J') && document.getElementById('media-player')) { $event.preventDefault(); seekDelta(-5); }
   else if (!inField && ($event.key === 'l' || $event.key === 'L') && document.getElementById('media-player')) { $event.preventDefault(); seekDelta(5); }
 ">
-  {# Sticky toolbar #}
-  <div class="sticky top-0 z-10 bg-base-100 border-b border-line pb-3 mb-4 pt-2">
+  {# Search toolbar; the player holds the sticky slot. #}
+  <div class="border-b border-line pb-3 mb-4">
     {% if search_disabled %}
     {# Live search would lock up the browser tab on transcripts this large. #}
     {{ alert('info', labels.VIEWER_SEARCH_DISABLED.format(count=result.segments|length), 'text-xs') }}
@@ -104,7 +98,7 @@
   </div>
 
   {# Segments #}
-  <div class="transcript-container">
+  <div>
     {% for seg in result.segments %}
     {%- set _color_class = speaker_colors.get(seg.speaker, '') if seg.speaker else '' -%}
     {%- set _glyph_idx_raw = _color_class.rsplit('-', 1)[-1] if _color_class else '' -%}
@@ -175,6 +169,8 @@
 </section>
 {% endif %}
 
+</div>
+
 {% include "_retranscribe_dialog.html" %}
 {% endif %}
 {% endblock %}
@@ -241,7 +237,7 @@ window.viewerData = function(segmentCount) {
       if (idx >= 0 && t > segs[idx].end) idx = -1;
       if (idx === this.currentSegIdx) return;
       this.currentSegIdx = idx;
-      if (idx < 0) return;
+      if (idx < 0 || !Alpine.store('viewer').follow) return;
       var now = Date.now();
       if (now - this._lastScrollTime < 1000) return;
       this._lastScrollTime = now;
@@ -263,6 +259,66 @@ window.viewerData = function(segmentCount) {
       var player = document.getElementById('media-player');
       if (!player) return;
       player.currentTime = Math.max(0, player.currentTime + delta);
+    }
+  };
+};
+
+document.addEventListener('alpine:init', function() {
+  Alpine.store('viewer', { follow: true });
+});
+
+// Same output as the format_time template filter: MM:SS, or HH:MM:SS from an hour.
+window.formatTime = function(seconds) {
+  var s = Math.max(0, Math.floor(seconds || 0));
+  var pad = function(n) { return String(n).padStart(2, '0'); };
+  var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return (h > 0 ? pad(h) + ':' : '') + pad(m) + ':' + pad(s % 60);
+};
+
+window.viewerPlayer = function(duration) {
+  return {
+    duration: duration,
+    t: 0,
+    playing: false,
+    formatTime: window.formatTime,
+    init() {
+      var media = document.getElementById('media-player');
+      if (!media) return;
+      var self = this;
+      media.addEventListener('timeupdate', function() { self.t = media.currentTime; });
+      media.addEventListener('play', function() { self.playing = true; });
+      media.addEventListener('pause', function() { self.playing = false; });
+      media.addEventListener('loadedmetadata', function() {
+        if (isFinite(media.duration) && media.duration > 0) self.duration = media.duration;
+      });
+    },
+    toggle() {
+      var media = document.getElementById('media-player');
+      if (media) { if (media.paused) media.play(); else media.pause(); }
+    },
+    seek(time) {
+      this.t = Math.max(0, Math.min(this.duration, time));
+      var media = document.getElementById('media-player');
+      if (media) { media.currentTime = this.t; return; }
+      // No media: bring the segment at that time into view instead.
+      var target = null;
+      var segments = document.querySelectorAll('.segment[data-start]');
+      for (var i = 0; i < segments.length && parseFloat(segments[i].dataset.start) <= this.t; i++) target = segments[i];
+      if (target) target.scrollIntoView({ block: 'center' });
+    },
+    seekToPointer(event) {
+      var box = event.currentTarget.getBoundingClientRect();
+      this.seek((event.clientX - box.left) / box.width * this.duration);
+    },
+    seekByKey(event) {
+      var steps = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -30, PageUp: 30 };
+      var target = event.key in steps ? this.t + steps[event.key]
+        : event.key === 'Home' ? 0 : event.key === 'End' ? this.duration : null;
+      if (target === null) return;
+      // The page's own arrow keys move between segments; keep them off the slider.
+      event.preventDefault();
+      event.stopPropagation();
+      this.seek(target);
     }
   };
 };

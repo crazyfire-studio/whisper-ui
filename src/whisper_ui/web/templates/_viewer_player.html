@@ -1,0 +1,46 @@
+{% from "_icons.html" import icon_check, icon_pause, icon_play, icon_rotate_ccw, icon_rotate_cw %}
+{# Player bar of viewer.html: play, time, the speaker timeline and skip
+   buttons. Without media the timeline alone remains, and choosing a point
+   scrolls the transcript there. Sticky at the top from md; on phones it
+   moves to the end of the page column and sticks above the bottom nav. #}
+<section class="player{% if not media_available %} is-static{% endif %}"
+         aria-label="{{ labels.VIEWER_PLAYER if media_available else labels.VIEWER_TIMELINE_STATIC }}"
+         x-data="viewerPlayer({{ result.duration }})">
+  {% if media_available %}
+  {% if not media_is_video %}
+  {# Native controls are the no-JavaScript fallback; the bar replaces them. #}
+  <audio id="media-player" controls preload="metadata" x-init="$el.controls = false; $el.hidden = true">
+    <source src="/viewer/{{ job.id }}/media">
+    <p>{{ labels.VIEWER_PLAYER_UNAVAILABLE }}</p>
+  </audio>
+  {% endif %}
+  <button type="button" class="player-play" @click="toggle()"
+          aria-label="{{ labels.VIEWER_PLAY }}" :aria-label="playing ? '{{ labels.VIEWER_PAUSE }}' : '{{ labels.VIEWER_PLAY }}'">
+    <span class="contents" x-show="!playing">{{ icon_play("w-5 h-5") }}</span>
+    <span class="contents" x-show="playing" x-cloak>{{ icon_pause("w-5 h-5") }}</span>
+  </button>
+  <span class="player-time"><span x-text="formatTime(t)">{{ 0|format_time }}</span><span class="text-muted">／{{ result.duration|format_time }}</span></span>
+  {% endif %}
+
+  <div class="player-strip" role="slider" tabindex="0"
+       aria-label="{{ labels.VIEWER_TIMELINE if media_available else labels.VIEWER_TIMELINE_STATIC }}"
+       aria-valuemin="0" aria-valuemax="{{ result.duration|int }}" aria-valuenow="0"
+       :aria-valuenow="Math.round(t)" :aria-valuetext="formatTime(t) + '／' + formatTime(duration)"
+       @pointerdown="seekToPointer($event)" @keydown="seekByKey($event)">
+    {%- for turn in timeline %}
+    <span class="player-turn {{ turn.color_class }}" style="left: {{ turn.left }}%; width: max(1px, calc({{ turn.width }}% - 2px))"></span>
+    {%- endfor %}
+    <span class="player-head" :style="'left: ' + (duration ? t / duration * 100 : 0) + '%'"></span>
+  </div>
+
+  {% if media_available %}
+  <span class="player-tools">
+    <button type="button" class="btn btn-ghost btn-sm gap-1" @click="seek(t - 5)" aria-label="{{ labels.VIEWER_BACK_5 }}" title="{{ labels.VIEWER_BACK_5 }}">{{ icon_rotate_ccw("w-4 h-4") }}5</button>
+    <button type="button" class="btn btn-ghost btn-sm gap-1" @click="seek(t + 5)" aria-label="{{ labels.VIEWER_FORWARD_5 }}" title="{{ labels.VIEWER_FORWARD_5 }}">5{{ icon_rotate_cw("w-4 h-4") }}</button>
+    <label class="toggle-chip">
+      <input type="checkbox" class="sr-only" x-model="$store.viewer.follow" checked>
+      <span class="toggle-chip-check">{{ icon_check("w-4 h-4") }}</span>{{ labels.VIEWER_FOLLOW }}
+    </label>
+  </span>
+  {% endif %}
+</section>
