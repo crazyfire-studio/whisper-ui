@@ -1254,6 +1254,18 @@ class TestViewerRoutes:
         assert ui_labels.VIEWER_SEARCH_TEXTS["onEnter"] in resp.text
         assert '<span class="segment-text">seg0</span>' in resp.text
 
+    def test_search_enter_leaves_input_method_composition_alone(self, client, db, filestore):
+        """Confirming a Chinese input method's candidate sends Enter; it must not
+        run the search or move to a match. Both pages share the controls."""
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+        db.set_share_token(job.id, "test-share-token-not-real")
+
+        for path in (f"/viewer/{job.id}", "/shared/test-share-token-not-real"):
+            html = client.get(path).text
+            handler = re.search(r'@keydown\.enter="([^"]*)"', html).group(1)
+            assert "!$event.isComposing && $event.keyCode !== 229" in handler
+            assert "@keydown.enter.prevent" not in html
+
     def test_viewer_searches_as_you_type_under_the_limit(self, client, db, filestore):
         job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
 
