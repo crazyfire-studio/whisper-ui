@@ -386,143 +386,29 @@ a.home-strip-cell:hover {
   color: var(--color-primary);
 }
 
-/* Dashboard in-flight "hero" — a faint teal-tinted surface that lifts the
-   currently-processing job above the neutral cards around it, with a subtle
-   waveform watermark for brand warmth. Tint and border use color-mix over the
-   theme tokens so they track light/dark; the border is mixed with --color-line
-   (never a surface fill) to stay clear of the issue #61 border/surface coupling. */
-.dashboard-hero {
-  position: relative;
-  overflow: hidden;
-  background-color: color-mix(in oklch, var(--color-primary) 6%, var(--color-base-200));
-  border-color: color-mix(in oklch, var(--color-primary) 22%, var(--color-line));
+/* Progress track: one segment per stage the job runs. Done stages are the
+   success color with a check in the label, the current one fills with the
+   info color up to --p, pending ones stay on the line color. */
+.track {
+  @apply flex gap-0.5;
 }
-.dashboard-hero__mark {
-  position: absolute;
-  right: -14px;
-  bottom: -20px;
-  width: 140px;
-  height: 140px;
-  color: var(--color-primary);
-  opacity: 0.07;
-  pointer-events: none;
+.track-seg {
+  @apply h-1.5 flex-1 rounded-full bg-line;
 }
-
-/* Active-job stage stepper — connected nodes whose shape (check / pulse dot /
-   number) and filled connector convey progress without relying on color. */
-.stage-pipeline {
-  display: flex;
-  align-items: flex-start;
-  list-style: none;
-  margin: 0 0 0.75rem;
-  padding: 0;
+.track-seg.is-done {
+  @apply bg-success;
 }
-.stage {
-  position: relative;
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.25rem;
-  text-align: center;
+.track-seg.is-current {
+  background: linear-gradient(to right, var(--color-info) calc(var(--p) * 100%), var(--color-line) 0);
 }
-/* Connector segment leading into each node, drawn behind the dots. */
-.stage::before {
-  content: "";
-  position: absolute;
-  top: 0.6875rem;
-  left: -50%;
-  width: 100%;
-  height: 2px;
-  background: var(--color-line);
-  z-index: 0;
+.track-labels {
+  @apply flex gap-0.5;
 }
-.stage:first-child::before {
-  display: none;
+.track-labels > span {
+  @apply inline-flex min-w-0 flex-1 items-center gap-0.5 text-xs whitespace-nowrap text-muted;
 }
-.stage--done::before,
-.stage--active::before {
-  background: var(--color-primary);
-}
-.stage__dot {
-  position: relative;
-  z-index: 1;
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: 9999px;
-  border: 2px solid var(--color-line);
-  background: var(--color-base-100);
-  color: var(--color-base-content);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.6875rem;
-  line-height: 1;
-  opacity: 0.6;
-}
-.stage--done .stage__dot {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: var(--color-primary-content);
-  opacity: 1;
-}
-.stage--active .stage__dot {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
-  opacity: 1;
-}
-.stage__label {
-  font-size: 0.6875rem;
-  line-height: 1.2;
-  opacity: 0.6;
-}
-.stage--done .stage__label {
-  opacity: 1;
-}
-.stage--active .stage__label {
-  opacity: 1;
-  color: var(--color-primary);
-  font-weight: 500;
-}
-
-/* Quick-action icon tile — a soft-tinted rounded square behind the dashboard
-   quick-action icons, giving the entry points more presence and a clearer
-   tap affordance without adding color noise elsewhere. */
-.quick-tile {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: var(--radius-field);
-  background: color-mix(in oklch, var(--color-primary) 12%, transparent);
-  color: var(--color-primary);
-}
-
-/* Interactive card hover-lift — a small rise plus shadow on hover for clickable
-   cards, reinforcing their affordance. Pairs with the existing color/border
-   hover. The lift is disabled under prefers-reduced-motion (shadow stays). */
-.card-hover-lift {
-  transition-property: color, background-color, border-color, box-shadow, transform;
-  transition-duration: 200ms;
-  transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
-}
-.card-hover-lift:hover {
-  transform: translateY(-2px);
-  box-shadow:
-    0 4px 6px -1px oklch(25% 0.02 260 / 0.08),
-    0 2px 4px -2px oklch(25% 0.02 260 / 0.06);
-}
-.card-hover-lift:active {
-  transform: translateY(0);
-}
-@media (prefers-reduced-motion: reduce) {
-  .card-hover-lift:hover,
-  .card-hover-lift:active {
-    transform: none;
-  }
+.track-labels > .is-current {
+  @apply font-bold text-base-content;
 }
 
 /* Sidebar collapse (desktop only) — the responsive defaults (icon rail at md,

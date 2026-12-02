@@ -1,0 +1,38 @@
+{# Macro-only file: progress visuals shared by the home page's lanes. #}
+{% from "_icons.html" import icon_check %}
+
+{# One segment per stage the job runs (web/progress_stages.py), with the
+   stage names under it and the same information as text for screen readers. #}
+{% macro progress_track(track) -%}
+<div class="track" aria-hidden="true">
+  {%- for stage in track %}
+  <span class="track-seg{% if stage.state == 'done' %} is-done{% elif stage.state == 'current' %} is-current{% endif %}"
+        {%- if stage.state == 'current' %} style="--p: {{ '%.3f'|format(stage.fraction) }}"{% endif %}></span>
+  {%- endfor %}
+</div>
+<div class="track-labels" aria-hidden="true">
+  {%- for stage in track %}
+  <span class="{{ 'is-current' if stage.state == 'current' else '' }}">
+    {%- if stage.state == 'done' %}{{ icon_check("w-3 h-3 shrink-0") }}{% endif %}{{ stage.label -}}
+  </span>
+  {%- endfor %}
+</div>
+<span class="sr-only">
+  {%- for stage in track -%}
+  {{ stage.label }}{{ labels.PROGRESS_STATES[stage.state].format(percent=(stage.fraction * 100)|int) }}{% if not loop.last %}、{% endif %}
+  {%- endfor -%}
+</span>
+{%- endmacro %}
+
+{# Overall progress as a ring with the percentage inside. #}
+{% macro progress_ring(progress) -%}
+{%- set circumference = 125.66 -%}
+<span class="relative grid place-items-center w-12 h-12 shrink-0 text-xs font-bold tabular-nums">
+  <svg class="absolute inset-0 -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+    <circle cx="24" cy="24" r="20" fill="none" stroke="var(--color-line)" stroke-width="4"/>
+    <circle cx="24" cy="24" r="20" fill="none" stroke="var(--color-info)" stroke-width="4" stroke-linecap="round"
+            stroke-dasharray="{{ '%.1f'|format(circumference * progress) }} {{ circumference }}"/>
+  </svg>
+  <span>{{ (progress * 100)|int }}%</span>
+</span>
+{%- endmacro %}

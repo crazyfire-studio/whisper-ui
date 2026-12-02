@@ -1,4 +1,5 @@
-{% from "_icons.html" import icon_check %}
+{% from "_icons.html" import icon_activity, icon_clock, icon_download %}
+{% from "_progress.html" import progress_ring, progress_track %}
 {# htmx fragment: active jobs on dashboard.
 
    The wrapper div lives inside the fragment (not the parent page) so every
@@ -17,84 +18,73 @@
      hx-trigger="every {% if active_jobs %}5s{% else %}30s{% endif %}, refreshJobList from:body"
      hx-swap="morph:outerHTML">
   {% if active_jobs %}
-  <section class="mb-8">
-    <h2 class="text-lg font-medium mb-3">{{ labels.DASHBOARD_HERO_IN_FLIGHT }}</h2>
-    {% for job in active_jobs %}
-    {%- set pd = progress_data.get(job.id, {}) -%}
-    {%- set progress_val = pd.get('progress', '0')|float -%}
-    {%- set progress_pct = (progress_val * 100)|int -%}
-    {%- set progress_msg = pd.get('message', labels.JOBS_WAITING) -%}
-    {%- set track = progress_tracks[job.id] -%}
-    <div id="dashboard-active-{{ job.id }}"
-         class="card dashboard-hero border mb-2"
-         x-data="{
-           {# Single-quoted literal, not |tojson: tojson would wrap the
-              timestamp in literal double quotes and terminate this
-              double-quoted x-data attribute early. created_at is a
-              server-generated ISO string (quote-free); '' parses to NaN and
-              is handled by the etaText guard below. #}
-           createdAt: '{{ job.created_at or "" }}',
-           progress: {{ progress_val }},
-           etaTemplate: '{{ labels.DASHBOARD_HERO_ETA }}',
-           etaUnknownLabel: '{{ labels.DASHBOARD_HERO_ETA_UNKNOWN }}',
-           get etaText() {
-             if (!this.createdAt || this.progress <= 0.01) return this.etaUnknownLabel;
-             const startMs = Date.parse(this.createdAt);
-             if (Number.isNaN(startMs)) return this.etaUnknownLabel;
-             const elapsedMs = Date.now() - startMs;
-             if (elapsedMs <= 0) return this.etaUnknownLabel;
-             const remainingMs = elapsedMs * (1 - this.progress) / this.progress;
-             const minutes = Math.max(1, Math.round(remainingMs / 60000));
-             return this.etaTemplate.replace('{minutes}', minutes);
-           }
-         }">
-      {# Faint waveform watermark — brand warmth on the focus card. #}
-      <svg class="dashboard-hero__mark" viewBox="0 0 100 100" fill="none"
-           stroke="currentColor" stroke-width="6" stroke-linecap="round" aria-hidden="true">
-        <line x1="12" y1="40" x2="12" y2="60"/>
-        <line x1="30" y1="25" x2="30" y2="75"/>
-        <line x1="48" y1="15" x2="48" y2="85"/>
-        <line x1="66" y1="30" x2="66" y2="70"/>
-        <line x1="84" y1="42" x2="84" y2="58"/>
-      </svg>
-      <div class="card-body p-4">
-        <div class="flex items-center justify-between gap-4 mb-2">
-          <span class="font-medium truncate flex-1 min-w-0">{{ job.filename }}</span>
-          <span class="badge badge-sm
-            {% if job.status.value == 'processing' %}badge-info{% else %}badge-ghost{% endif %}">
-            {{ labels.STATUS_LABELS[job.status.value] }}
-          </span>
-        </div>
-
-        {# Stage stepper: only the stages this job runs, placed from the
-           progress value by the same bands the worker reports with. The node
-           shape (check / pulse / number) and the filled connector are a
-           non-color progress cue. #}
-        <ol class="stage-pipeline mb-3" aria-label="{{ labels.DASHBOARD_HERO_IN_FLIGHT }}">
-          {% for stage in track %}
-          <li class="stage{% if stage.state == 'current' %} stage--active{% elif stage.state == 'done' %} stage--done{% endif %}"
-              {% if stage.state == 'current' %}aria-current="step"{% endif %}>
-            <span class="stage__dot">
-              {%- if stage.state == 'done' %}{{ icon_check("w-3.5 h-3.5") }}
-              {%- elif stage.state == 'current' %}<span class="status-pulse"></span>
-              {%- else %}{{ loop.index }}{% endif -%}
-            </span>
-            <span class="stage__label">{{ stage.label }}</span>
-          </li>
-          {% endfor %}
-        </ol>
-
-        <progress class="progress progress-primary w-full" value="{{ progress_pct }}" max="100"></progress>
-        <div class="flex justify-between text-sm text-muted mt-1">
-          <span>{{ progress_msg }}</span>
-          <span class="flex items-center gap-3">
-            <span x-text="etaText"></span>
-            <span>{{ progress_pct }}%</span>
-          </span>
+  {%- set lane_names = {'transcribe': labels.HOME_LANE_TRANSCRIBE, 'io': labels.HOME_LANE_IO} -%}
+  {%- set lane_icons = {'transcribe': icon_activity("w-4 h-4"), 'io': icon_download("w-4 h-4")} -%}
+  <section class="card bg-base-100 border border-line p-4 sm:p-6 flex flex-col gap-5" aria-labelledby="active-title">
+    <h2 id="active-title" tabindex="-1" class="text-lg font-medium">
+      {{ labels.DASHBOARD_HERO_IN_FLIGHT }}
+      <span class="text-sm font-normal text-muted">{{ labels.HOME_ACTIVE_COUNT.format(count=(lanes.transcribe|length) + (lanes.io|length) + queued_count) }}</span>
+    </h2>
+    {% for key in ['transcribe', 'io'] if lanes[key] %}
+    <div class="flex flex-col gap-4 {% if not loop.first %}pt-4 border-t border-line{% endif %}">
+      <h3 class="inline-flex items-center gap-2 text-sm font-bold">{{ lane_icons[key] }}{{ lane_names[key] }}</h3>
+      {% for job, progress in lanes[key] %}
+      {%- set track = progress_tracks[job.id] -%}
+      {%- set current = (track|selectattr('state', 'equalto', 'current')|list or [none])[0] -%}
+      <div id="dashboard-active-{{ job.id }}" class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3"
+           x-data="{
+             {# Single-quoted literal, not |tojson: tojson would wrap the
+                timestamp in literal double quotes and terminate this
+                double-quoted x-data attribute early. created_at is a
+                server-generated ISO string (quote-free); '' parses to NaN and
+                is handled by the etaText guard below. #}
+             createdAt: '{{ job.created_at or "" }}',
+             progress: {{ progress }},
+             etaTemplate: '{{ labels.DASHBOARD_HERO_ETA }}',
+             etaUnknownLabel: '{{ labels.DASHBOARD_HERO_ETA_UNKNOWN }}',
+             get etaText() {
+               if (!this.createdAt || this.progress <= 0.01) return this.etaUnknownLabel;
+               const startMs = Date.parse(this.createdAt);
+               if (Number.isNaN(startMs)) return this.etaUnknownLabel;
+               const elapsedMs = Date.now() - startMs;
+               if (elapsedMs <= 0) return this.etaUnknownLabel;
+               const remainingMs = elapsedMs * (1 - this.progress) / this.progress;
+               const minutes = Math.max(1, Math.round(remainingMs / 60000));
+               return this.etaTemplate.replace('{minutes}', minutes);
+             }
+           }">
+        {{ progress_ring(progress) }}
+        <div class="min-w-0 flex flex-col gap-1">
+          <p class="font-medium break-words line-clamp-2">{{ job.filename }}</p>
+          {{ progress_track(track) }}
+          <p class="flex flex-wrap gap-x-3 text-sm">
+            {% if current %}<strong class="font-medium tabular-nums">{{ current.label }} {{ (current.fraction * 100)|int }}%</strong>{% endif %}
+            <span class="text-muted" x-text="etaText"></span>
+          </p>
         </div>
       </div>
+      {% endfor %}
     </div>
     {% endfor %}
+    {% if queued_count %}
+    <div class="flex flex-col gap-2 {% if lanes.transcribe or lanes.io %}pt-4 border-t border-line{% endif %}">
+      <h3 class="inline-flex items-center gap-2 text-sm font-bold">
+        {{ icon_clock("w-4 h-4") }}{{ labels.HOME_QUEUED }}
+        <span class="font-normal text-muted">{{ labels.HOME_QUEUED_COUNT.format(count=queued_count) }}</span>
+      </h3>
+      <ol class="flex flex-col gap-1">
+        {% for job in queued_jobs %}
+        <li class="flex items-center gap-3 px-3 py-2 rounded-box bg-base-200 text-sm">
+          <span class="flex-1 min-w-0 truncate" title="{{ job.filename }}">{{ job.filename }}</span>
+          {% if job.batch_title %}<span class="badge badge-sm badge-ghost max-w-40 truncate">{{ job.batch_title }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+      {% if queued_count > queued_jobs|length %}
+      <a href="/jobs?status=queued" class="link link-hover text-sm self-start">{{ labels.HOME_QUEUED_MORE.format(count=queued_count - queued_jobs|length) }}</a>
+      {% endif %}
+    </div>
+    {% endif %}
   </section>
   {% endif %}
 </div>
