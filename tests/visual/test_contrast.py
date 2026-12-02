@@ -116,3 +116,28 @@ def test_speaker_colors_switch_between_themes(page: Page) -> None:
     light = _opaque_rgb(page.locator("#spk-light"), "color")
     dark = _opaque_rgb(page.locator("#spk-dark"), "color")
     assert light != dark, f"speaker color did not switch per theme: {light} == {dark}"
+
+
+# WCAG 2.2 AA: 1.4.3 for text, 1.4.11 for the boundary that identifies a control.
+_AA_TEXT = 4.5
+_AA_NON_TEXT = 3.0
+
+
+def _parent_background(locator) -> tuple[int, int, int]:
+    return _opaque_rgb(locator.locator("xpath=.."), "backgroundColor")
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_primary_button_text_meets_aa_on_its_fill(page: Page, theme: str) -> None:
+    page.goto(_HARNESS.resolve().as_uri())
+    button = page.locator(f"#btn-{theme}")
+    ratio = _contrast(_opaque_rgb(button, "color"), _opaque_rgb(button, "backgroundColor"))
+    assert ratio >= _AA_TEXT, f"{theme}: primary button text contrast {ratio:.2f} < {_AA_TEXT}"
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_input_boundary_meets_non_text_contrast(page: Page, theme: str) -> None:
+    page.goto(_HARNESS.resolve().as_uri())
+    field = page.locator(f"#input-{theme}")
+    ratio = _contrast(_opaque_rgb(field, "borderTopColor"), _parent_background(field))
+    assert ratio >= _AA_NON_TEXT, f"{theme}: input border contrast {ratio:.2f} < {_AA_NON_TEXT}"
