@@ -12,15 +12,6 @@
    slower cadence while idle, so we don't burn Redis/SQLite reads for a
    dashboard with nothing to show — but idle->active is still picked up
    within one tick of the slow cadence, not stuck at that interval forever. #}
-{%- set _stage_keys = ['download', 'prepare', 'transcribe', 'diarize', 'correct', 'export'] -%}
-{%- set _stage_labels = {
-  'download': labels.DASHBOARD_STAGE_DOWNLOAD,
-  'prepare': labels.DASHBOARD_STAGE_PREPARE,
-  'transcribe': labels.DASHBOARD_STAGE_TRANSCRIBE,
-  'diarize': labels.DASHBOARD_STAGE_DIARIZE,
-  'correct': labels.DASHBOARD_STAGE_CORRECT,
-  'export': labels.DASHBOARD_STAGE_EXPORT,
-} -%}
 <div id="dashboard-active" data-quiet-poll
      hx-get="/dashboard/active"
      hx-trigger="every {% if active_jobs %}5s{% else %}30s{% endif %}"
@@ -33,14 +24,7 @@
     {%- set progress_val = pd.get('progress', '0')|float -%}
     {%- set progress_pct = (progress_val * 100)|int -%}
     {%- set progress_msg = pd.get('message', labels.JOBS_WAITING) -%}
-    {%- if '下載' in progress_msg %}{% set _stage = 'download' %}
-    {%- elif '預處理' in progress_msg or '轉換' in progress_msg %}{% set _stage = 'prepare' %}
-    {%- elif '對齊' in progress_msg or '轉錄' in progress_msg %}{% set _stage = 'transcribe' %}
-    {%- elif '分離' in progress_msg or '分配' in progress_msg %}{% set _stage = 'diarize' %}
-    {%- elif '校驗' in progress_msg %}{% set _stage = 'correct' %}
-    {%- elif '後處理' in progress_msg %}{% set _stage = 'export' %}
-    {%- else %}{% set _stage = 'transcribe' %}{% endif -%}
-    {%- set _stage_idx = _stage_keys.index(_stage) -%}
+    {%- set track = progress_tracks[job.id] -%}
     <div id="dashboard-active-{{ job.id }}"
          class="card dashboard-hero border mb-2"
          x-data="{
@@ -82,22 +66,20 @@
           </span>
         </div>
 
-        {# Stage stepper — connected nodes (download → … → export) derived from
-           the progress message. The node shape (check / pulse / number) and the
-           filled connector are a non-color progress cue, and the labels stay
-           readable for users not following the 中文 status text. #}
+        {# Stage stepper: only the stages this job runs, placed from the
+           progress value by the same bands the worker reports with. The node
+           shape (check / pulse / number) and the filled connector are a
+           non-color progress cue. #}
         <ol class="stage-pipeline mb-3" aria-label="{{ labels.DASHBOARD_HERO_IN_FLIGHT }}">
-          {% for key in _stage_keys %}
-          {%- set is_current = (loop.index0 == _stage_idx) -%}
-          {%- set is_done = (loop.index0 < _stage_idx) -%}
-          <li class="stage{% if is_current %} stage--active{% elif is_done %} stage--done{% endif %}"
-              {% if is_current %}aria-current="step"{% endif %}>
+          {% for stage in track %}
+          <li class="stage{% if stage.state == 'current' %} stage--active{% elif stage.state == 'done' %} stage--done{% endif %}"
+              {% if stage.state == 'current' %}aria-current="step"{% endif %}>
             <span class="stage__dot">
-              {%- if is_done %}{{ icon_check("w-3.5 h-3.5") }}
-              {%- elif is_current %}<span class="status-pulse"></span>
+              {%- if stage.state == 'done' %}{{ icon_check("w-3.5 h-3.5") }}
+              {%- elif stage.state == 'current' %}<span class="status-pulse"></span>
               {%- else %}{{ loop.index }}{% endif -%}
             </span>
-            <span class="stage__label">{{ _stage_labels[key] }}</span>
+            <span class="stage__label">{{ stage.label }}</span>
           </li>
           {% endfor %}
         </ol>

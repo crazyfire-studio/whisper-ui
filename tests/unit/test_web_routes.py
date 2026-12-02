@@ -224,6 +224,21 @@ class TestDashboardRoutes:
         assert 'hx-trigger="every 30s"' in resp.text
         assert 'hx-swap="morph:outerHTML"' in resp.text
 
+    def test_dashboard_stepper_shows_the_jobs_own_stages_from_its_progress(self, client, db):
+        job = Job(filename="meeting.m4a", status=JobStatus.PROCESSING, language="zh", enable_diarization=True)
+        db.insert_job(job)
+        # A message the old string matching would have read as the download stage.
+        progress = {job.id: {"progress": "0.3", "message": "正在下載音訊..."}}
+        with patch("whisper_ui.web.routes.dashboard.RedisProgressReporter.get_progress_batch", return_value=progress):
+            html = client.get("/dashboard/active").text
+
+        labels = re.findall(r'<span class="stage__label">([^<]+)</span>', html)
+        current = re.findall(
+            r'aria-current="step">\s*<span class="stage__dot">.*?<span class="stage__label">([^<]+)<', html, re.S
+        )
+        assert labels == ["轉檔", "轉錄", "說話者"]
+        assert current == ["轉錄"]
+
     def test_dashboard_active_fragment_switches_to_fast_trigger(self, client, db):
         """Fragment requested while a job is active must return the fast
         trigger, proving the swap path picks up state transitions."""
