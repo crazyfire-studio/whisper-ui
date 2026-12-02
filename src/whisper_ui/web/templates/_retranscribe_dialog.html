@@ -39,7 +39,7 @@
           <div x-show="diarization" x-transition class="ml-12 mt-2">
             <fieldset class="fieldset w-full max-w-xs">
               <legend class="fieldset-legend text-sm">{{ labels.UPLOAD_NUM_SPEAKERS }}</legend>
-              <input type="number" x-model.number="numSpeakers" min="0" max="20" class="input input-sm w-full max-w-xs">
+              <input type="number" x-model.number="numSpeakers" min="0" max="{{ max_num_speakers }}" class="input input-sm w-full max-w-xs">
             </fieldset>
           </div>
         </div>
