@@ -55,7 +55,9 @@
      x-init="initPlayer()"
 @keydown.window="
   const tag = document.activeElement.tagName;
-  const inField = tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement.isContentEditable;
+  {# Form controls and an open dialog (re-transcribe) keep their own keys:
+     arrows must move a select, not the transcript. #}
+  const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || document.activeElement.isContentEditable || !!document.querySelector('dialog[open]');
   if ($event.key === '/' && !inField) { $event.preventDefault(); focusSearch(); }
   else if ($event.key === 'Escape' && document.activeElement.matches('input[type=search]')) { clearSearch(); document.activeElement.blur(); }
   else if (!inField && $event.key === 'ArrowDown') { $event.preventDefault(); navigateSegments(1); }

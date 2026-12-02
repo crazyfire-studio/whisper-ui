@@ -1374,6 +1374,17 @@ class TestViewerRoutes:
         assert "鍵盤捷徑" in resp.text
         assert "聚焦搜尋" in resp.text
 
+    def test_viewer_shortcuts_leave_form_controls_and_open_dialogs_alone(self, client, db, filestore):
+        """Arrow keys on the re-transcribe dialog's selects must move the select,
+        not jump through the transcript."""
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        field_line = next(line for line in resp.text.splitlines() if "const inField" in line)
+        assert "'SELECT'" in field_line
+        assert "dialog[open]" in field_line
+
     def test_viewer_copy_shortcut_ignores_modifier_combos(self, client, db, filestore):
         """Pressing Ctrl+C / Cmd+C to copy selected transcript text must not
         trigger copyActive() and overwrite the user's clipboard selection."""
