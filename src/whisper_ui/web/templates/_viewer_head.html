@@ -14,9 +14,9 @@
       <span class="chip">{{ icon_languages("w-3.5 h-3.5") }}{{ LANGUAGE_LABELS.get(result.language, result.language) }}</span>
       <span class="chip">{{ icon_cpu("w-3.5 h-3.5") }}{{ job.model_name }}</span>
       <span class="chip">{{ icon_circle_check("w-3.5 h-3.5") }}<span class="sr-only">{{ labels.VIEWER_COMPLETED_AT }}</span>{{ job.updated_at|relative_time }}</span>
-      {% if job.batch_title %}<span class="chip max-w-60"><span class="truncate">{{ job.batch_title }}</span></span>{% endif %}
+      {% if job.batch_title %}<span class="chip"><span class="max-w-60 truncate">{{ job.batch_title }}</span></span>{% endif %}
       {% if job.source_url %}
-      <a class="chip hover:text-base-content" href="{{ job.source_url }}" target="_blank" rel="noopener noreferrer">{{ icon_link("w-3.5 h-3.5") }}{{ labels.VIEWER_SOURCE_URL }}</a>
+      <a class="chip" href="{{ job.source_url }}" target="_blank" rel="noopener noreferrer">{{ icon_link("w-3.5 h-3.5") }}{{ labels.VIEWER_SOURCE_URL }}</a>
       {% endif %}
     </div>
   </div>
