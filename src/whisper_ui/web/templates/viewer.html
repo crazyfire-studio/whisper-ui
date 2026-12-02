@@ -218,9 +218,14 @@ window.viewerData = function(segmentCount) {
   };
 };
 
-document.addEventListener('alpine:init', function() {
+// Idempotent, like the jobSelection store: an htmx history restore re-runs
+// this script after Alpine has started, when alpine:init no longer fires.
+function registerViewerStore() {
+  if (Alpine.store('viewer')) return;
   Alpine.store('viewer', { follow: true });
-});
+}
+document.addEventListener('alpine:init', registerViewerStore);
+if (window.Alpine) registerViewerStore();
 
 // Same output as the format_time template filter: MM:SS, or HH:MM:SS from an hour.
 window.formatTime = function(seconds) {
