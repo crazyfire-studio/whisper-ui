@@ -7,7 +7,7 @@ import pytest
 
 from tests.conftest import authed_test_client, flash_messages
 from tests.helpers.store import list_jobs, save_upload
-from whisper_ui.core.constants import MULTIPART_HEADROOM_BYTES
+from whisper_ui.core.constants import MAX_BATCH_SIZE, MULTIPART_HEADROOM_BYTES
 from whisper_ui.core.models import Job, JobStatus, Segment, TranscriptResult
 from whisper_ui.ui import labels as ui_labels
 from whisper_ui.web.app import create_app
@@ -268,20 +268,46 @@ class TestUploadRoutes:
     def test_upload_page(self, client):
         resp = client.get("/upload")
         assert resp.status_code == 200
-        assert "上傳音訊" in resp.text
+        assert ui_labels.UPLOAD_HEADER in resp.text
 
     def test_upload_page_defaults_to_files_tab(self, client):
         resp = client.get("/upload")
         assert resp.status_code == 200
         assert "tab: 'files'" in resp.text
 
-    def test_upload_page_selects_tab_from_mode_query(self, client):
-        """Dashboard quick-action /upload?mode=folder|url must land the user
-        on the matching tab (plan §B Finding F2)."""
-        for mode in ("folder", "url"):
-            resp = client.get(f"/upload?mode={mode}")
-            assert resp.status_code == 200
-            assert f"tab: '{mode}'" in resp.text
+    def test_upload_page_selects_url_tab_from_mode_query(self, client):
+        resp = client.get("/upload?mode=url")
+
+        assert resp.status_code == 200
+        assert "tab: 'url'" in resp.text
+
+    def test_upload_page_folder_mode_lands_on_files_tab(self, client):
+        # Folders share the files drop zone now; older /upload?mode=folder
+        # links must still open it.
+        resp = client.get("/upload?mode=folder")
+
+        assert resp.status_code == 200
+        assert "tab: 'files'" in resp.text
+
+    def test_upload_page_sends_files_through_one_named_input(self, client):
+        html = client.get("/upload").text
+
+        assert html.count('name="files"') == 1
+        folder_input = re.search(r'<input type="file" id="upload-folder"[^>]*>', html, re.S).group(0)
+        assert "webkitdirectory" in folder_input
+        assert "name=" not in folder_input
+
+    def test_upload_page_states_the_limits_before_upload(self, client, settings):
+        html = client.get("/upload").text
+
+        assert f"一次最多 {MAX_BATCH_SIZE} 個" in html
+        assert f"maxBatch: {MAX_BATCH_SIZE}," in html
+
+    def test_upload_progress_is_shown_in_place_with_a_cancel(self, client):
+        html = client.get("/upload").text
+
+        assert ui_labels.UPLOAD_CANCEL in html
+        assert "cancelUpload()" in html
 
     def test_upload_page_falls_back_to_files_for_unknown_mode(self, client):
         """An unrecognised mode is a UX hint, not a hard error — fall back

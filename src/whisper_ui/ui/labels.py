@@ -44,9 +44,7 @@ DASHBOARD_ONBOARDING_CTA = "上傳第一支檔案"
 DASHBOARD_SPARKLINE_TITLE = "近 7 日新增"
 
 # -- Upload page --
-UPLOAD_HEADER = "上傳音訊"
-UPLOAD_DESCRIPTION = "上傳音訊或影片檔案進行語音轉錄。"
-UPLOAD_SUPPORTED_FORMATS = "支援格式：{formats}"
+UPLOAD_HEADER = "新增轉錄"
 UPLOAD_CHOOSE_FILE = "選擇檔案"
 UPLOAD_LANGUAGE = "語言"
 UPLOAD_MODEL = "模型"
@@ -69,26 +67,27 @@ UPLOAD_START = "開始轉錄"
 UPLOAD_ENQUEUE_FAILED = "提交任務時發生錯誤，請稍後再試"
 UPLOAD_NO_FILE = "請先上傳檔案。"
 UPLOAD_BATCH_EXCEEDS_LIMIT = "最多一次上傳 {limit} 個檔案，目前已選 {count} 個。"
-UPLOAD_TAB_FILES = "選擇檔案"
-UPLOAD_TAB_FOLDER = "選擇資料夾"
-UPLOAD_MODE_GROUP = "上傳模式"
+UPLOAD_TAB_FILES = "檔案"
+UPLOAD_MODE_GROUP = "來源"
 UPLOAD_CHOOSE_FOLDER = "選擇資料夾"
-UPLOAD_FOLDER_DESCRIPTION = "選擇包含音訊或影片檔案的資料夾，將自動篩選支援的格式並批次轉錄。"
 UPLOAD_NO_SUPPORTED_FILES = "所選檔案中沒有支援的格式。"
-UPLOAD_DRAG_DROP = "將檔案拖曳至此處，或點擊下方選擇檔案"
-UPLOAD_UPLOADING = "上傳中..."
 UPLOAD_FILE_TOO_LARGE = "檔案「{name}」超過大小限制（{limit}）。"
 UPLOAD_REQUEST_TOO_LARGE = "這批檔案合計超過單次上傳上限（{limit}），請分批上傳。"
 UPLOAD_INVALID_FILE_CONTENT = "檔案「{name}」不是有效的音訊或影片。"
 UPLOAD_SAVE_FAILED = "無法儲存檔案「{name}」，已略過。"
 UPLOAD_INVALID_LANGUAGE = "不支援的語言：{value}"
 UPLOAD_INVALID_MODEL = "不支援的模型：{value}"
-UPLOAD_TAB_URL = "網址下載"
-UPLOAD_URL_PLACEHOLDER = "每行一個 YouTube 影片或播放清單、X 或 Google Drive 分享連結..."
-UPLOAD_URL_DESCRIPTION = (
-    "輸入一個或多個 YouTube 影片或播放清單、X 貼文網址或 Google Drive 分享連結（每行一個），"
-    "系統將自動下載並進行轉錄。播放清單會展開為多個任務並以批次顯示。"
-)
+UPLOAD_TAB_URL = "網址"
+UPLOAD_URL_PLACEHOLDER = "https://www.youtube.com/watch?v=…"
+UPLOAD_URL_LABEL = "每行一個 YouTube、X 或 Google Drive 網址"
+# What each pasted line was recognized as, shown before sending.
+UPLOAD_URL_KINDS: dict[str, str] = {
+    "youtube": "YouTube 影片",
+    "playlist": "YouTube 播放清單，會展開成多個項目",
+    "x": "X 貼文",
+    "drive": "Google Drive",
+    "unknown": "無法辨識，送出時會略過",
+}
 UPLOAD_URL_PLAYLIST_NOT_SUPPORTED = (
     "不支援自動產生的合輯（Mix）或需要登入的播放清單（稍後觀看、喜歡的影片），請提供公開播放清單或單一影片網址。"
 )
@@ -107,7 +106,20 @@ UPLOAD_URL_ALL_INVALID = "所有輸入的網址格式皆無效，請確認為 Yo
 UPLOAD_SECTION_ADVANCED = "進階"
 UPLOAD_SUBMIT_STATUS_FILES = "準備轉錄 {count} 個檔案"
 UPLOAD_SUBMIT_STATUS_URLS = "準備轉錄 {count} 個網址"
-UPLOAD_SUBMIT_STATUS_EMPTY = "尚未選擇來源"
+UPLOAD_SUBMIT_STATUS_EMPTY = "先加入檔案或網址"
+UPLOAD_SUBMIT_STATUS_SKIPPED = "，已略過 {count} 個不支援的檔案"
+UPLOAD_SUBMIT_STATUS_UNKNOWN_URLS = "，其中 {count} 行無法辨識"
+UPLOAD_START_FILES = "開始轉錄 {count} 個檔案"
+UPLOAD_START_URLS = "開始轉錄 {count} 個網址"
+UPLOAD_DROP_TITLE = "拖曳音訊、影片或整個資料夾到這裡"
+UPLOAD_PICK_TITLE = "選擇要轉錄的音訊或影片"
+UPLOAD_DROP_HINT = "單檔 {size} 以內，一次最多 {count} 個"
+UPLOAD_SELECTED_FILES = "已加入的檔案"
+UPLOAD_REMOVE_FILE = "移除 {name}"
+UPLOAD_TOTAL_SIZE = "合計 {size}，單次上限 {limit}"
+UPLOAD_PROGRESS_LABEL = "上傳進度"
+UPLOAD_PROGRESS_TEXT = "上傳中 {percent}%"
+UPLOAD_CANCEL = "取消上傳"
 
 # -- Jobs page --
 JOBS_HEADER = "任務列表"
