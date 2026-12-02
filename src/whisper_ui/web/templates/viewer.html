@@ -4,6 +4,8 @@
 {% from "_retranscribe_event.html" import open_retranscribe %}
 {% from "_speaker_marks.html" import speaker_mark_defs %}
 
+{% block page_width %}max-w-6xl{% endblock %}
+
 {% block content %}
 <a href="/jobs" class="link link-hover inline-flex items-center gap-1 text-sm mb-4">{{ icon_arrow_left("w-4 h-4") }}{{ labels.NAV_JOBS }}</a>
 
@@ -29,7 +31,8 @@
 {# Transcript display #}
 {% if result %}
 {{ speaker_mark_defs() }}
-<div class="flex flex-col gap-4">
+{# Hidden speakers' classes go on this wrapper, which holds both the timeline and the lines. #}
+<div class="flex flex-col gap-4" x-data :class="$store.viewer.hidden.map(key => 'hide-' + key)">
 {% include "_viewer_head.html" %}
 {% if job.quality_warning %}{{ alert('warning', job.quality_warning) }}{% endif %}
 {% if not media_available and result.segments %}{{ alert('info', labels.VIEWER_MEDIA_GONE) }}{% endif %}
@@ -45,7 +48,11 @@
 {% if media_available or timeline %}{% include "_viewer_player.html" %}{% endif %}
 
 {% if result.segments %}
-<div x-data="viewerData({{ result.segments|length }})"
+<div class="v-grid">
+{% if speaker_shares|length > 1 %}
+<aside class="v-side" aria-label="{{ labels.VIEWER_SPEAKERS }}">{% include "_viewer_speakers.html" %}</aside>
+{% endif %}
+<div class="v-main" x-data="viewerData({{ result.segments|length }})"
      x-init="initPlayer()"
 @keydown.window="
   const tag = document.activeElement.tagName;
@@ -100,6 +107,9 @@
 
   {% set copy_buttons = true %}
   {% include "_transcript_lines.html" %}
+  {% if speaker_shares|length > 1 %}
+  <p class="py-8 text-center text-muted" x-show="$store.viewer.hidden.length === {{ speaker_shares|length }}" x-cloak>{{ labels.VIEWER_ALL_SPEAKERS_HIDDEN }}</p>
+  {% endif %}
   {% if not search_disabled %}
   <p class="text-center py-8 text-muted"
      x-show="search && matchCount === 0"
@@ -107,6 +117,7 @@
     {{ labels.VIEWER_SEARCH_NO_RESULTS }}
   </p>
   {% endif %}
+</div>
 </div>
 {% else %}
 <section class="card bg-base-100 border border-line">
@@ -222,7 +233,15 @@ window.viewerData = function(segmentCount) {
 // this script after Alpine has started, when alpine:init no longer fires.
 function registerViewerStore() {
   if (Alpine.store('viewer')) return;
-  Alpine.store('viewer', { follow: true });
+  Alpine.store('viewer', {
+    follow: true,
+    // Color classes of the speakers whose lines are hidden.
+    hidden: [],
+    toggleSpeaker(key) {
+      var i = this.hidden.indexOf(key);
+      if (i >= 0) this.hidden.splice(i, 1); else this.hidden.push(key);
+    }
+  });
 }
 document.addEventListener('alpine:init', registerViewerStore);
 if (window.Alpine) registerViewerStore();

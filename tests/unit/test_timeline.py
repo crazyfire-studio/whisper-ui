@@ -1,7 +1,14 @@
 from __future__ import annotations
 
 from whisper_ui.core.models import Segment
-from whisper_ui.web.timeline import TURN_MERGE_GAP_SECONDS, TimelineTurn, timeline_turns
+from whisper_ui.web.timeline import (
+    OTHER_SPEAKER_CLASS,
+    TURN_MERGE_GAP_SECONDS,
+    SpeakerShare,
+    TimelineTurn,
+    speaker_shares,
+    timeline_turns,
+)
 
 _COLORS = {"SPEAKER_00": "speaker-1", "SPEAKER_01": "speaker-2"}
 
@@ -52,3 +59,34 @@ def test_an_unknown_duration_gives_no_turns():
     segments = [Segment(start=0.0, end=1.0, text="a")]
 
     assert timeline_turns(segments, {}, 0.0) == []
+
+
+def test_speaker_shares_list_the_most_talkative_speaker_first():
+    segments = [
+        Segment(start=0.0, end=10.0, text="a", speaker="SPEAKER_00"),
+        Segment(start=10.0, end=40.0, text="b", speaker="SPEAKER_01"),
+        Segment(start=40.0, end=50.0, text="c"),
+    ]
+
+    assert speaker_shares(segments, _COLORS) == [
+        SpeakerShare("speaker-2", "SPEAKER_01", 1, 30.0, 0.75),
+        SpeakerShare("speaker-1", "SPEAKER_00", 1, 10.0, 0.25),
+    ]
+
+
+def test_speakers_past_the_palette_share_one_last_row():
+    colors = {"SPEAKER_00": "speaker-1", "SPEAKER_08": OTHER_SPEAKER_CLASS, "SPEAKER_09": OTHER_SPEAKER_CLASS}
+    segments = [
+        Segment(start=0.0, end=10.0, text="a", speaker="SPEAKER_08"),
+        Segment(start=10.0, end=20.0, text="b", speaker="SPEAKER_09"),
+        Segment(start=20.0, end=25.0, text="c", speaker="SPEAKER_00"),
+    ]
+
+    rows = speaker_shares(segments, colors)
+
+    assert rows[-1] == SpeakerShare(OTHER_SPEAKER_CLASS, "", 2, 20.0, 0.8)
+    assert rows[0].name == "SPEAKER_00"
+
+
+def test_a_transcript_without_speakers_has_no_shares():
+    assert speaker_shares([Segment(start=0.0, end=5.0, text="a")], {}) == []

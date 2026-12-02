@@ -1,4 +1,4 @@
-"""Speaker turns of a transcript, placed on the viewer's timeline strip."""
+"""Speaker turns and talk time of a transcript, for the viewer's timeline and speakers panel."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ if TYPE_CHECKING:
 # Consecutive segments of one speaker closer than this read as one turn; a
 # longer pause shows as a gap in the strip.
 TURN_MERGE_GAP_SECONDS = 2.0
+# The color class every speaker past the palette shares.
+OTHER_SPEAKER_CLASS = "speaker-other"
 
 
 @dataclass(frozen=True)
@@ -52,3 +54,42 @@ def timeline_turns(segments: Sequence[Segment], speaker_colors: dict[str, str], 
         )
         for start, end, color in spans
     ]
+
+
+@dataclass(frozen=True)
+class SpeakerShare:
+    """A row of the speakers panel: one speaker, or all speakers past the palette together.
+
+    ``name`` is the speaker's label, empty for the shared row; ``count`` is how
+    many speakers the row covers; ``share`` is of all speaking time, 0 to 1.
+    """
+
+    color_class: str
+    name: str
+    count: int
+    seconds: float
+    share: float
+
+
+def speaker_shares(segments: Sequence[Segment], speaker_colors: dict[str, str]) -> list[SpeakerShare]:
+    """Return each speaker's talk time, most first, with the speakers past the palette in one last row."""
+    seconds: dict[str, float] = {}
+    for seg in segments:
+        if seg.speaker:
+            seconds[seg.speaker] = seconds.get(seg.speaker, 0.0) + max(seg.end - seg.start, 0.0)
+    total = sum(seconds.values())
+    if total <= 0:
+        return []
+    rows = sorted(
+        (
+            SpeakerShare(speaker_colors[name], name, 1, spoken, spoken / total)
+            for name, spoken in seconds.items()
+            if speaker_colors[name] != OTHER_SPEAKER_CLASS
+        ),
+        key=lambda row: row.seconds,
+        reverse=True,
+    )
+    rest = [spoken for name, spoken in seconds.items() if speaker_colors[name] == OTHER_SPEAKER_CLASS]
+    if rest:
+        rows.append(SpeakerShare(OTHER_SPEAKER_CLASS, "", len(rest), sum(rest), sum(rest) / total))
+    return rows

@@ -22,7 +22,7 @@ from whisper_ui.web.deps import (
     templates,
 )
 from whisper_ui.web.flash import set_flash
-from whisper_ui.web.timeline import timeline_turns
+from whisper_ui.web.timeline import OTHER_SPEAKER_CLASS, speaker_shares, timeline_turns
 from whisper_ui.web.validation import validate_hex_id
 
 _MEDIA_MIME_TYPES: dict[str, str] = {
@@ -66,7 +66,7 @@ def _build_speaker_colors(segments: list) -> dict[str, str]:
         speaker = getattr(seg, "speaker", None)
         if speaker and speaker not in colors:
             idx = len(colors)
-            colors[speaker] = _SPEAKER_COLOR_CLASSES[idx] if idx < len(_SPEAKER_COLOR_CLASSES) else "speaker-other"
+            colors[speaker] = _SPEAKER_COLOR_CLASSES[idx] if idx < len(_SPEAKER_COLOR_CLASSES) else OTHER_SPEAKER_CLASS
     return colors
 
 
@@ -122,6 +122,7 @@ async def viewer_page(
             "media_is_video": media_is_video,
             "media_format": media_path.suffix.lstrip(".").upper() if media_available else "",
             "timeline": timeline_turns(result.segments, speaker_colors, result.duration) if result else [],
+            "speaker_shares": speaker_shares(result.segments, speaker_colors) if result else [],
             **retranscribe_context(settings),
         },
     )

@@ -1,0 +1,33 @@
+{% from "_icons.html" import icon_check, icon_chevron_down %}
+{% from "_speaker_marks.html" import speaker_mark %}
+{# Speakers panel of viewer.html: each speaker's share of the talk time, and
+   a toggle that hides their lines and fades their turns on the timeline.
+   Beside the lines from xl; above them before that, folded until opened so
+   a long list does not push the transcript down. #}
+<section class="card bg-base-100 border border-line p-4 flex flex-col gap-3" aria-labelledby="speakers-title" x-data="{ open: false }">
+  <div class="flex items-baseline justify-between gap-2">
+    <h2 id="speakers-title" class="font-bold">
+      <span class="max-xl:hidden">{{ labels.VIEWER_SPEAKERS }}</span>
+      <button type="button" class="inline-flex min-h-8 items-center gap-2 pointer-coarse:min-h-11 xl:hidden" aria-controls="speaker-list" aria-expanded="false" :aria-expanded="open.toString()" @click="open = !open">
+        {{ labels.VIEWER_SPEAKERS }}<span class="font-normal text-muted">{{ labels.VIEWER_SPEAKERS_FOLD.format(count=speaker_colors|length) }}</span>
+        <span class="transition-transform" :class="open && 'rotate-180'">{{ icon_chevron_down("w-4 h-4") }}</span>
+      </button>
+    </h2>
+    <span class="text-xs text-muted max-xl:hidden">{{ labels.VIEWER_SPEAKERS_TIME }}</span>
+  </div>
+  <ul id="speaker-list" class="flex flex-col gap-3" :class="open || 'max-xl:hidden'">
+    {% for row in speaker_shares %}
+    <li class="speaker-row">
+      <button type="button" class="speaker-toggle" aria-pressed="true"
+              :aria-pressed="(!$store.viewer.hidden.includes('{{ row.color_class }}')).toString()"
+              @click="$store.viewer.toggleSpeaker('{{ row.color_class }}')">
+        <span class="speaker-toggle-box">{{ icon_check("w-3 h-3") }}</span>
+        {{ speaker_mark(row.color_class) }}
+        <span class="truncate">{{ row.name or labels.VIEWER_SPEAKERS_OTHER.format(count=row.count) }}</span>
+      </button>
+      <span class="text-xs text-muted tabular-nums whitespace-nowrap">{{ (row.share * 100)|round|int }}%・{{ row.seconds|format_time }}</span>
+      <span class="speaker-bar" aria-hidden="true"><span class="{{ row.color_class }}" style="width: {{ '%.1f'|format(row.share * 100) }}%"></span></span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
