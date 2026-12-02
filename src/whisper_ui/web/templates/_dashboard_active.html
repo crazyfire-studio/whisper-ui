@@ -23,7 +23,7 @@
   <section class="card bg-base-100 border border-line p-4 sm:p-6 flex flex-col gap-5" aria-labelledby="active-title">
     <h2 id="active-title" tabindex="-1" class="text-lg font-medium">
       {{ labels.DASHBOARD_HERO_IN_FLIGHT }}
-      <span class="text-sm font-normal text-muted">{{ labels.HOME_ACTIVE_COUNT.format(count=(lanes.transcribe|length) + (lanes.io|length) + queued_count) }}</span>
+      <span class="text-sm font-normal text-muted">{{ labels.HOME_ACTIVE_COUNT.format(count=processing_count + queued_count) }}</span>
     </h2>
     {% for key in ['transcribe', 'io'] if lanes[key] %}
     <div class="flex flex-col gap-4 {% if not loop.first %}pt-4 border-t border-line{% endif %}">
@@ -66,6 +66,10 @@
       {% endfor %}
     </div>
     {% endfor %}
+    {%- set processing_shown = (lanes.transcribe|length) + (lanes.io|length) %}
+    {% if processing_count > processing_shown %}
+    <a href="/jobs?status=processing" class="link link-hover text-sm self-start">{{ labels.HOME_PROCESSING_MORE.format(count=processing_count - processing_shown) }}</a>
+    {% endif %}
     {% if queued_count %}
     <div class="flex flex-col gap-2 {% if lanes.transcribe or lanes.io %}pt-4 border-t border-line{% endif %}">
       <h3 class="inline-flex items-center gap-2 text-sm font-bold">
@@ -88,3 +92,4 @@
   </section>
   {% endif %}
 </div>
+{% if summary_oob %}{% include "_home_strip.html" %}{% endif %}

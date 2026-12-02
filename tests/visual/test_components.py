@@ -93,3 +93,13 @@ def test_timeline_turns_take_their_speakers_color(page: Page) -> None:
     assert _rgb(page.locator("#turn-speaker"), "backgroundColor") == _rgb(page.locator("#speaker-1-color"), "color")
     strip = _rgb(page.locator(".player-strip"), "backgroundColor")
     assert _rgb(page.locator("#turn-plain"), "backgroundColor") != strip
+
+
+def test_a_file_picker_is_focusable_and_shows_its_focus_on_the_label(page: Page) -> None:
+    page.goto(_HARNESS.resolve().as_uri())
+    for _ in range(30):
+        page.keyboard.press("Tab")
+        if page.evaluate("document.activeElement.id") == "picker-input":
+            break
+    assert page.evaluate("document.activeElement.id") == "picker-input"
+    assert page.locator("#picker").evaluate("el => getComputedStyle(el).outlineStyle") != "none"
