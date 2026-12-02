@@ -297,6 +297,18 @@ class TestUploadRoutes:
         assert "webkitdirectory" in folder_input
         assert "name=" not in folder_input
 
+    def test_upload_page_file_pickers_are_reachable_by_keyboard(self, client):
+        """WCAG 2.1.1: each picker's input sits inside its label and stays focusable;
+        display:none (class "hidden") would take it out of the tab order."""
+        html = client.get("/upload").text
+
+        for input_id in ("upload-files", "upload-folder"):
+            picker = re.search(rf'<label class="btn[^"]*">(?:(?!</label>).)*id="{input_id}"[^>]*>', html, re.S)
+            assert picker, input_id
+            field = re.search(rf'<input type="file" id="{input_id}"[^>]*>', html, re.S).group(0)
+            assert 'class="sr-only"' in field
+            assert 'class="hidden"' not in field
+
     def test_upload_page_states_the_limits_before_upload(self, client, settings):
         html = client.get("/upload").text
 

@@ -57,6 +57,11 @@
     </section>
     <!-- A select chip whose longest option is wider than a phone column must
          shrink with it instead of widening the page. -->
+    <!-- A file picker as the upload form builds it: a label around a visually
+         hidden, focusable input; the label carries the focus ring. -->
+    <label id="picker" class="btn btn-outline btn-sm gap-2 relative has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary">
+      pick <input type="file" id="picker-input" class="sr-only">
+    </label>
     <div id="narrow-column" style="width: 240px">
       <label id="long-select-chip" class="select-chip" for="long-select">
         <span>語言</span>
