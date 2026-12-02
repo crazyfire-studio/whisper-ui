@@ -197,7 +197,7 @@ class TestDashboardRoutes:
     def test_root_serves_dashboard(self, client):
         resp = client.get("/")
         assert resp.status_code == 200
-        assert "總覽" in resp.text
+        assert f'<h1 class="sr-only">{ui_labels.NAV_DASHBOARD}</h1>' in resp.text
 
     def test_dashboard_active_fragment(self, client):
         resp = client.get("/dashboard/active")
@@ -206,13 +206,13 @@ class TestDashboardRoutes:
     def test_dashboard_polls_slowly_when_idle(self, client, db):
         resp = client.get("/")
         assert resp.status_code == 200
-        assert 'hx-trigger="every 30s"' in resp.text
+        assert 'hx-trigger="every 30s, refreshJobList from:body"' in resp.text
 
     def test_dashboard_polls_fast_when_active(self, client, db):
         db.insert_job(Job(filename="active.mp3", status=JobStatus.PROCESSING, language="zh"))
         resp = client.get("/")
         assert resp.status_code == 200
-        assert 'hx-trigger="every 5s"' in resp.text
+        assert 'hx-trigger="every 5s, refreshJobList from:body"' in resp.text
 
     def test_dashboard_active_fragment_carries_idle_trigger(self, client, db):
         """Regression: the fragment must include its own wrapper + hx-trigger
@@ -221,7 +221,7 @@ class TestDashboardRoutes:
         resp = client.get("/dashboard/active")
         assert resp.status_code == 200
         assert 'id="dashboard-active"' in resp.text
-        assert 'hx-trigger="every 30s"' in resp.text
+        assert 'hx-trigger="every 30s, refreshJobList from:body"' in resp.text
         assert 'hx-swap="morph:outerHTML"' in resp.text
 
     def test_dashboard_stepper_shows_the_jobs_own_stages_from_its_progress(self, client, db):
@@ -246,7 +246,7 @@ class TestDashboardRoutes:
         resp = client.get("/dashboard/active")
         assert resp.status_code == 200
         assert 'id="dashboard-active"' in resp.text
-        assert 'hx-trigger="every 5s"' in resp.text
+        assert 'hx-trigger="every 5s, refreshJobList from:body"' in resp.text
 
     def test_dashboard_active_poll_wrapper_is_quiet(self, client):
         """Regression: a background poll tick is not a user action, so the
@@ -257,16 +257,65 @@ class TestDashboardRoutes:
         opening_tag = resp.text.split('id="dashboard-active"', 1)[1].split(">", 1)[0]
         assert "data-quiet-poll" in opening_tag
 
-    def test_dashboard_greeting_injects_username_via_dataset(self, client):
-        """Regression: |tojson wrapped the username in literal double quotes,
-        terminating the double-quoted x-data attribute early and breaking the
-        greeting heading. The username must ride on a data attribute read via
-        dataset instead."""
-        resp = client.get("/")
-        assert resp.status_code == 200
-        assert 'data-username="alice"' in resp.text
-        assert "const name = $el.dataset.username" in resp.text
-        assert 'const name = "' not in resp.text  # no inline tojson interpolation
+    def test_home_hosts_the_composer_and_opens_the_requested_source(self, client):
+        html = client.get("/?mode=url").text
+
+        assert 'id="composer-title"' in html
+        assert "tab: 'url'" in html
+
+    def test_old_upload_link_redirects_home_keeping_its_query(self, client):
+        resp = client.get("/upload?mode=url&error=no_url", follow_redirects=False)
+
+        assert resp.status_code == 303
+        assert resp.headers["location"] == "/?mode=url&error=no_url"
+
+    def test_sidebar_has_no_separate_upload_entry(self, client):
+        html = client.get("/").text
+
+        assert 'href="/upload"' not in html
+
+    def test_home_lists_failed_jobs_with_retry_above_the_composer(self, client, db):
+        db.insert_job(Job(filename="broken.mp3", status=JobStatus.FAILED, error="音訊前處理失敗。"))
+
+        html = client.get("/").text
+
+        assert html.index('id="attention-title"') < html.index('id="composer-title"')
+        assert ui_labels.HOME_ATTENTION_TITLE.format(count=1) in html
+        assert re.search(r'hx-post="/jobs/[0-9a-f]+/retry"', html)
+
+    def test_home_flags_only_recent_quality_warnings(self, client, db):
+        recent = Job(filename="new.wav", status=JobStatus.COMPLETED, quality_warning="38% 重複")
+        old = Job(filename="old.wav", status=JobStatus.COMPLETED, quality_warning="41% 重複")
+        old.updated_at = "2000-01-01T00:00:00+00:00"
+        db.insert_job(recent)
+        db.insert_job(old)
+
+        html = client.get("/dashboard/attention").text
+
+        assert f'href="/viewer/{recent.id}"' in html
+        assert f'href="/viewer/{old.id}"' not in html
+
+    def test_home_shows_no_attention_section_when_nothing_needs_action(self, client):
+        html = client.get("/dashboard/attention").text
+
+        assert 'id="home-attention"' in html
+        assert 'id="attention-title"' not in html
+
+    def test_attention_refetches_after_retry_or_delete(self, client):
+        html = client.get("/dashboard/attention").text
+
+        assert 'hx-trigger="refreshJobList from:body"' in html
+
+    def test_home_summary_counts_active_and_todays_jobs(self, client, db):
+        db.insert_job(Job(filename="a.mp3", status=JobStatus.PROCESSING))
+        db.insert_job(Job(filename="b.mp3", status=JobStatus.QUEUED))
+        db.insert_job(Job(filename="c.mp3", status=JobStatus.COMPLETED))
+
+        html = client.get("/").text
+
+        assert ui_labels.HOME_ACTIVE_SUB.format(processing=1, queued=1) in html
+        figures = re.findall(r'<span class="home-strip-figure">(\d+)</span>', html)
+        assert figures == ["2", "0", "1"]
 
     def test_dashboard_active_created_at_is_valid_alpine(self, client, db):
         """Regression: |tojson wrapped the ISO timestamp in literal double
@@ -1496,11 +1545,11 @@ class TestUploadPost:
         file_list = files or [("files", ("test.mp3", b"fake audio data", "audio/mpeg"))]
         return client.post("/upload", data=data, files=file_list, follow_redirects=False)
 
-    def test_upload_post_redirects_to_clean_jobs_and_flashes(self, client, app):
+    def test_upload_post_redirects_to_clean_home_and_flashes(self, client, app):
         with patch("whisper_ui.web.routes.upload.enqueue_pipeline"):
             resp = self._upload(client)
         assert resp.status_code == 303
-        assert resp.headers["location"] == "/jobs"
+        assert resp.headers["location"] == "/"
         # The success toast rides in the session flash, rendered on the next
         # full-page load rather than via query params.
         page = client.get("/jobs")
@@ -1546,7 +1595,7 @@ class TestUploadPost:
 
         # Valid file went through; redirect is the success path to /jobs.
         assert resp.status_code == 303
-        assert resp.headers["location"] == "/jobs"
+        assert resp.headers["location"] == "/"
         assert mock_enqueue.call_count == 1
         jobs = list_jobs(db)
         assert len(jobs) == 1 and jobs[0].filename == "good.mp3"
@@ -1758,7 +1807,7 @@ class TestUploadPost:
         ):
             resp = self._upload(client, files=files)
         assert resp.status_code == 303
-        assert resp.headers["location"] == "/jobs"
+        assert resp.headers["location"] == "/"
         page = client.get("/jobs")
         expected = ui_labels.TOAST_UPLOAD_SUCCESS.replace("{count}", "1") + ui_labels.TOAST_UPLOAD_FAILED.replace(
             "{count}", "1"
@@ -1877,7 +1926,7 @@ class TestUploadURLPost:
         with patch("whisper_ui.web.routes.upload.enqueue_pipeline"):
             resp = self._post_url(client)
         assert resp.status_code == 303
-        assert resp.headers["location"] == "/jobs"
+        assert resp.headers["location"] == "/"
         page = client.get("/jobs")
         assert flash_messages(page.text) == [ui_labels.TOAST_UPLOAD_SUCCESS.replace("{count}", "1")]
 
@@ -1892,7 +1941,7 @@ class TestUploadURLPost:
         with patch("whisper_ui.web.routes.upload.enqueue_pipeline"):
             resp = self._post_url(client, url="https://x.com/jack/status/20")
         assert resp.status_code == 303
-        assert resp.headers["location"] == "/jobs"
+        assert resp.headers["location"] == "/"
 
     def test_upload_x_url_creates_job_with_canonical_source_url(self, client, app, db):
         with patch("whisper_ui.web.routes.upload.enqueue_pipeline"):
@@ -1948,7 +1997,7 @@ class TestUploadURLPost:
                 follow_redirects=False,
             )
         assert resp.status_code == 204
-        assert resp.headers.get("HX-Redirect") == "/jobs"
+        assert resp.headers.get("HX-Redirect") == "/"
 
     def test_upload_url_passes_job_without_probed_duration(self, client, app, db):
         with patch("whisper_ui.web.routes.upload.enqueue_pipeline") as mock_enqueue:
@@ -1961,7 +2010,7 @@ class TestUploadURLPost:
         assert enqueued_job.duration is None
         assert enqueued_job.source_url == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 
-    def test_upload_url_enqueue_failure_redirects_to_jobs_with_failed_count(self, client, app, db):
+    def test_upload_url_enqueue_failure_redirects_home_with_failed_count(self, client, app, db):
         """When enqueue fails the jobs are already persisted as FAILED; the
         redirect must land on /jobs so the user can see them, matching how
         /upload (file route) handles partial/total enqueue failures.
@@ -1972,7 +2021,7 @@ class TestUploadURLPost:
         ):
             resp = self._post_url(client)
         assert resp.status_code == 303
-        assert resp.headers["location"] == "/jobs"
+        assert resp.headers["location"] == "/"
         page = client.get("/jobs")
         assert flash_messages(page.text) == [
             ui_labels.TOAST_UPLOAD_SUCCESS.replace("{count}", "0")
@@ -2002,7 +2051,7 @@ class TestUploadURLPost:
                 follow_redirects=False,
             )
         assert resp.status_code == 204
-        assert resp.headers.get("HX-Redirect") == "/jobs"
+        assert resp.headers.get("HX-Redirect") == "/"
         jobs = list_jobs(db)
         assert len(jobs) == 1
         assert jobs[0].status == JobStatus.FAILED
@@ -2035,7 +2084,7 @@ class TestUploadPlaylistPost:
             resp = self._post_url(client, url=self._PLAYLIST_URL)
 
         assert resp.status_code == 303
-        assert resp.headers["location"] == "/jobs"
+        assert resp.headers["location"] == "/"
         jobs = list_jobs(db)
         assert sorted(j.source_url for j in jobs) == self._VIDEO_URLS
         assert len({j.batch_id for j in jobs}) == 1

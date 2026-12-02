@@ -1,4 +1,4 @@
-{% from "_icons.html" import icon_home, icon_upload, icon_list %}
+{% from "_icons.html" import icon_home, icon_list %}
 {# Mobile bottom tab bar — visible only below md breakpoint #}
 <div class="dock dock-sm md:hidden z-50">
   <a href="/"
@@ -6,12 +6,6 @@
      :class="{ 'dock-active text-primary': $store.nav.activePage === 'dashboard' }">
     {{ icon_home("w-5 h-5") }}
     <span class="dock-label">{{ labels.NAV_DASHBOARD }}</span>
-  </a>
-  <a href="/upload"
-     hx-boost="true" hx-target="#page-content" hx-select="#page-content" hx-swap="outerHTML transition:true"
-     :class="{ 'dock-active text-primary': $store.nav.activePage === 'upload' }">
-    {{ icon_upload("w-5 h-5") }}
-    <span class="dock-label">{{ labels.NAV_UPLOAD }}</span>
   </a>
   <a href="/jobs"
      hx-boost="true" hx-target="#page-content" hx-select="#page-content" hx-swap="outerHTML transition:true"
