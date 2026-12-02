@@ -167,7 +167,7 @@
    swaps its icon for a check mark, so state is not shown by color alone. */
 .toggle-chip,
 .select-chip {
-  @apply inline-flex min-h-9 items-center gap-2 rounded-full border border-line-strong bg-base-100 px-3 text-sm;
+  @apply inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border border-line-strong bg-base-100 px-3 text-sm;
 }
 .toggle-chip {
   @apply cursor-pointer;
@@ -179,8 +179,10 @@
 .select-chip:has(:focus-visible) {
   @apply outline-2 outline-offset-2 outline-primary;
 }
+/* A select sizes to its longest option; let it shrink and truncate so the
+   chip never widens the page on a phone. */
 .select-chip select {
-  @apply bg-transparent py-1 font-medium outline-none;
+  @apply min-w-0 flex-1 truncate bg-transparent py-1 font-medium outline-none;
 }
 .toggle-chip-check {
   @apply hidden;
