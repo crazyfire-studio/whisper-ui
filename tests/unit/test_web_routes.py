@@ -1808,6 +1808,18 @@ class TestUploadRequestSizeLimit:
         assert ui_labels.UPLOAD_DIARIZATION_UNAVAILABLE in html
         assert ui_labels.UPLOAD_LLM_CORRECTION_UNAVAILABLE in html
 
+    def test_upload_page_ties_each_unavailable_reason_to_its_setting(self, client, app):
+        app.state.settings = app.state.settings.model_copy(update={"hf_token": "", "ollama_base_url": ""})
+
+        html = client.get("/upload").text
+
+        for field, reason_id in (
+            ("enable_diarization", "diarization-unavailable"),
+            ("llm_correction_enabled", "llm-correction-unavailable"),
+        ):
+            assert re.search(rf'name="{field}"[^>]*aria-describedby="{reason_id}"', html)
+            assert f'id="{reason_id}"' in html
+
     def test_speaker_count_offers_auto_and_every_allowed_count(self, client):
         html = client.get("/upload").text
 

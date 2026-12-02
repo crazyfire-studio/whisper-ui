@@ -172,7 +172,7 @@
       </label>
       <label class="toggle-chip">
         <input type="checkbox" name="enable_diarization" value="true" class="sr-only"
-               x-model="diarization" {% if not diarization_available %}disabled{% endif %}>
+               x-model="diarization" {% if not diarization_available %}disabled aria-describedby="diarization-unavailable"{% endif %}>
         {{ icon_users("w-4 h-4 toggle-chip-icon") }}{{ icon_check("w-4 h-4 toggle-chip-check") }}
         {{ labels.UPLOAD_ENABLE_DIARIZATION }}
       </label>
@@ -183,7 +183,7 @@
       </label>
       <label class="toggle-chip">
         <input type="checkbox" name="llm_correction_enabled" value="true" class="sr-only"
-               {% if not llm_correction_available %}disabled{% endif %}>
+               {% if not llm_correction_available %}disabled aria-describedby="llm-correction-unavailable"{% endif %}>
         {{ icon_spell_check("w-4 h-4 toggle-chip-icon") }}{{ icon_check("w-4 h-4 toggle-chip-check") }}
         {{ labels.UPLOAD_ENABLE_LLM_CORRECTION }}
       </label>
@@ -196,10 +196,10 @@
       </button>
     </div>
     {% if not diarization_available %}
-    <p class="text-xs text-muted mt-2">{{ labels.UPLOAD_DIARIZATION_UNAVAILABLE }}</p>
+    <p id="diarization-unavailable" class="text-xs text-muted mt-2">{{ labels.UPLOAD_DIARIZATION_UNAVAILABLE }}</p>
     {% endif %}
     {% if not llm_correction_available %}
-    <p class="text-xs text-muted mt-1">{{ labels.UPLOAD_LLM_CORRECTION_UNAVAILABLE }}</p>
+    <p id="llm-correction-unavailable" class="text-xs text-muted mt-1">{{ labels.UPLOAD_LLM_CORRECTION_UNAVAILABLE }}</p>
     {% endif %}
     <div id="upload-advanced" x-show="advancedOpen" x-cloak
          class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 p-3 rounded-box bg-base-200">
