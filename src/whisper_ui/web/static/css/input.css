@@ -439,7 +439,11 @@ a.chip:hover {
 /* Transcript body: the speakers panel comes first, above the lines, and
    moves into a side column from xl. */
 .v-grid {
-  @apply grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_16rem];
+  @apply grid grid-cols-1 items-start gap-6;
+}
+/* The side column exists only when there is a panel to put in it. */
+.v-grid.has-side {
+  @apply xl:grid-cols-[minmax(0,1fr)_16rem];
 }
 .v-main {
   @apply min-w-0 xl:col-start-1 xl:row-start-1;

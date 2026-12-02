@@ -1532,6 +1532,7 @@ class TestViewerRoutes:
         assert 'aria-labelledby="speakers-title"' in resp.text
         assert "75%・00:30" in resp.text
         assert "$store.viewer.toggleSpeaker('speaker-2')" in resp.text
+        assert '<div class="v-grid has-side">' in resp.text
         assert 'data-speaker="speaker-1"' in resp.text
 
     def test_viewer_has_no_speakers_panel_for_a_single_speaker(self, client, db, filestore):
@@ -1540,6 +1541,8 @@ class TestViewerRoutes:
         resp = client.get(f"/viewer/{job.id}")
 
         assert 'aria-labelledby="speakers-title"' not in resp.text
+        # Without a panel, the lines keep the full width.
+        assert '<div class="v-grid">' in resp.text
 
     def test_viewer_page_is_wider_than_other_pages(self, client, db, filestore):
         job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])

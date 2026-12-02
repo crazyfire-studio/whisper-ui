@@ -48,7 +48,7 @@
 {% if media_available or timeline %}{% include "_viewer_player.html" %}{% endif %}
 
 {% if result.segments %}
-<div class="v-grid">
+<div class="v-grid{% if speaker_shares|length > 1 %} has-side{% endif %}">
 {% if speaker_shares|length > 1 %}
 <aside class="v-side" aria-label="{{ labels.VIEWER_SPEAKERS }}">{% include "_viewer_speakers.html" %}</aside>
 {% endif %}
