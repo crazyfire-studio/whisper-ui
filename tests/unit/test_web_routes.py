@@ -1475,6 +1475,19 @@ class TestViewerRoutes:
         assert resp.text.count('class="player-turn speaker-') == 2
         assert ui_labels.VIEWER_MEDIA_GONE not in resp.text
 
+    def test_viewer_timeline_reports_the_players_duration_to_screen_readers(self, client, db, filestore):
+        """The media's metadata can correct the duration, so the total and the
+        slider's range follow the player and the position stays within it."""
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=7.6, text="a")])
+        _give_media(filestore, job)
+
+        html = client.get(f"/viewer/{job.id}").text
+
+        assert 'aria-valuemax="8"' in html
+        assert ':aria-valuemax="Math.round(duration)"' in html
+        assert ':aria-valuenow="Math.min(Math.round(t), Math.round(duration))"' in html
+        assert '+ formatTime(duration)">' in html
+
     def test_viewer_without_media_keeps_the_timeline_to_jump_through_the_text(self, client, db, filestore):
         job = _create_transcript(db, filestore, [Segment(start=0.0, end=4.0, text="a")])
 
