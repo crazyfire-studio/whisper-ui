@@ -79,10 +79,10 @@
 
 <script nonce="{{ csp_nonce }}">
 function registerJobSelectionStore() {
-  // Idempotent. hx-boost only swaps #page-content, so this script re-runs when
-  // the user navigates into /jobs or /admin/jobs *after* Alpine has already
-  // started — at which point an `alpine:init` listener would never fire again.
-  // The guard also preserves an in-progress selection across re-runs.
+  // Idempotent. If this script runs after Alpine has started, an
+  // `alpine:init` listener would never fire, so the call below registers the
+  // store at once. The guard also preserves an in-progress selection across
+  // re-runs.
   if (window.Alpine && Alpine.store('jobSelection')) return;
   Alpine.store('jobSelection', {
     // id -> status, so the bar can gate actions on the selected jobs'
