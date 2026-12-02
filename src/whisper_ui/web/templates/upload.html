@@ -269,7 +269,11 @@ function uploadForm() {
     get count() { return this.tab === 'url' ? this.urlLines.length : this.selectedFiles.length; },
     // A problem that would make the server refuse the whole submission.
     get blocker() {
-      if (this.tab === 'url') return '';
+      if (this.tab === 'url') {
+        // The server refuses the whole submission past this many lines.
+        const lines = this.urlLines.length;
+        return lines > this.maxBatch ? {{ labels.UPLOAD_URL_EXCEEDS_LIMIT|tojson }}.replace('{limit}', this.maxBatch).replace('{count}', lines) : '';
+      }
       const tooBig = this.selectedFiles.find(f => f.size > this.maxFileSize);
       if (tooBig) return {{ labels.UPLOAD_FILE_TOO_LARGE|tojson }}.replace('{name}', tooBig.name).replace('{limit}', this.formatSize(this.maxFileSize));
       if (this.totalBytes + this.multipartHeadroom > this.maxRequestSize) return {{ labels.UPLOAD_REQUEST_TOO_LARGE|tojson }}.replace('{limit}', this.formatSize(this.maxRequestSize));
