@@ -79,10 +79,15 @@
         var done = pending;
         pending = null;
         this.current = null;
-        Promise.resolve().then(function () { return done.commit(keepalive); }).catch(function () {
+        // Whatever the outcome, this delete's rules come off once the commit
+        // settles: on success sendDelete waits for the list to refresh, so a
+        // row the server kept (a partial bulk delete) shows again and a
+        // deleted one is already gone; on failure everything comes back.
+        var unhide = function () {
           hidden = hidden.filter(function (s) { return done.selectors.indexOf(s) < 0; });
           hide(hidden);
-        });
+        };
+        Promise.resolve().then(function () { return done.commit(keepalive); }).then(unhide, unhide);
       }
     });
     window.addEventListener('pagehide', function () { Alpine.store('undoDelete').flush(true); });
@@ -90,15 +95,42 @@
   document.addEventListener('alpine:init', registerUndoDeleteStore);
   if (window.Alpine) registerUndoDeleteStore();
 
-  // A DELETE or POST for commit(): resolves when the server did it, and
-  // otherwise toasts the failure and rejects, so the item comes back.
+  // Resolves once the job list has swapped in the response to a refresh
+  // asked for now, or at once on a page without the list. The timeout covers
+  // a refresh that never comes back.
+  var LIST_REFRESH_TIMEOUT_MS = 10000;
+  var afterListRefresh = function () {
+    if (!document.getElementById('job-list-wrapper')) return Promise.resolve();
+    return new Promise(function (resolve) {
+      var xhr = null;
+      var isList = function (event) { return event.detail && event.detail.elt && event.detail.elt.id === 'job-list-wrapper'; };
+      // Only the request started by this refresh counts: a poll already in
+      // flight would bring back rows from before the delete.
+      var onBefore = function (event) { if (!xhr && isList(event)) xhr = event.detail.xhr; };
+      var onSettle = function (event) { if (xhr && event.detail.xhr === xhr) finish(); };
+      var timer = setTimeout(function () { finish(); }, LIST_REFRESH_TIMEOUT_MS);
+      function finish() {
+        clearTimeout(timer);
+        document.body.removeEventListener('htmx:beforeRequest', onBefore);
+        document.body.removeEventListener('htmx:afterSettle', onSettle);
+        resolve();
+      }
+      document.body.addEventListener('htmx:beforeRequest', onBefore);
+      document.body.addEventListener('htmx:afterSettle', onSettle);
+    });
+  };
+
+  // A DELETE or POST for commit(): resolves when the server did it and the
+  // list has refreshed, and otherwise toasts the failure and rejects, so the
+  // item comes back.
   window.sendDelete = function (url, init, keepalive) {
     return fetch(url, Object.assign({ credentials: 'same-origin', keepalive: !!keepalive }, init)).then(function (resp) {
       // A stale session answers with a redirect to the login page.
       if (resp.redirected) { window.location.href = resp.url; return Promise.reject(resp); }
       if (!resp.ok) return Promise.reject(resp);
+      var refreshed = afterListRefresh();
       document.body.dispatchEvent(new CustomEvent('refreshJobList'));
-      return resp;
+      return refreshed.then(function () { return resp; });
     }).catch(function (error) {
       var toasts = window.Alpine && Alpine.store('toasts');
       var snackbar = document.getElementById('undo-snackbar');
