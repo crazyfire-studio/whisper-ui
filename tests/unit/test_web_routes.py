@@ -78,6 +78,11 @@ def _create_transcript(db, filestore, segments: list[Segment], **job_fields) -> 
     return job
 
 
+def _give_media(filestore, job: Job) -> None:
+    """Put the job's audio on disk where the viewer and re-transcribe look for it."""
+    filestore.prepare_upload_path(job.id, "audio.m4a").write_bytes(b"fake audio")
+
+
 def _create_failed_job(db, *, source_url: str | None = None) -> Job:
     job = Job(filename="fail.mp3", status=JobStatus.FAILED, error="test error", source_url=source_url)
     db.insert_job(job)
@@ -665,8 +670,16 @@ class TestJobsRoutes:
 
         assert f'x-model.number="numSpeakers" min="0" max="{MAX_NUM_SPEAKERS}"' in html
 
-    def test_jobs_page_shows_re_transcribe_for_completed_job(self, client, db, filestore):
+    def test_jobs_page_hides_re_transcribe_for_an_upload_without_its_audio(self, client, db, filestore):
         _create_completed_job(db, filestore)
+
+        resp = client.get("/jobs")
+
+        assert "$dispatch('open-retranscribe'" not in resp.text
+
+    def test_jobs_page_shows_re_transcribe_for_completed_job(self, client, db, filestore):
+        job = _create_completed_job(db, filestore)
+        _give_media(filestore, job)
         resp = client.get("/jobs")
         assert resp.status_code == 200
         assert "open-retranscribe" in resp.text
@@ -1472,6 +1485,7 @@ class TestViewerRoutes:
 
     def test_viewer_without_speech_offers_a_rerun_instead_of_downloads(self, client, db, filestore):
         job = _create_transcript(db, filestore, [])
+        _give_media(filestore, job)
 
         resp = client.get(f"/viewer/{job.id}")
 
@@ -1502,6 +1516,7 @@ class TestViewerRoutes:
 
     def test_viewer_more_menu_opens_the_retranscribe_dialog(self, client, db, filestore):
         job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")], model_name="large-v3")
+        _give_media(filestore, job)
 
         resp = client.get(f"/viewer/{job.id}")
 
@@ -1510,6 +1525,34 @@ class TestViewerRoutes:
         assert f"jobId: '{job.id}'" in resp.text
         assert 'x-data="retranscribeDialog()"' in resp.text
         assert '<option value="large-v3">' in resp.text
+
+    def test_viewer_says_why_an_upload_without_its_audio_cannot_be_rerun(self, client, db, filestore):
+        """The server refuses a re-run once retention removed an upload's audio
+        (409), so the page says so instead of opening the dialog."""
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert ui_labels.VIEWER_RETRANSCRIBE_SOURCE_GONE in resp.text
+        assert f"jobId: '{job.id}'" not in resp.text
+
+    def test_viewer_without_speech_or_audio_says_why_there_is_no_rerun(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert ui_labels.VIEWER_RETRANSCRIBE_SOURCE_GONE in resp.text
+        assert "$dispatch('open-retranscribe'" not in resp.text
+
+    def test_viewer_reruns_a_url_job_even_without_its_media(self, client, db, filestore):
+        job = _create_transcript(
+            db, filestore, [Segment(start=0.0, end=1.0, text="a")], source_url="https://youtu.be/dQw4w9WgXcQ"
+        )
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert f"jobId: '{job.id}'" in resp.text
+        assert ui_labels.VIEWER_RETRANSCRIBE_SOURCE_GONE not in resp.text
 
     def test_export_srt(self, client, db, filestore):
         job = _create_completed_job(db, filestore)
