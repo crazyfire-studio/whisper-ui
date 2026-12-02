@@ -55,5 +55,13 @@
       <button id="btn-dark" class="btn btn-primary">primary</button>
       <div class="bg-base-100"><input id="input-dark" class="input" aria-label="input"></div>
     </section>
+    <!-- A select chip whose longest option is wider than a phone column must
+         shrink with it instead of widening the page. -->
+    <div id="narrow-column" style="width: 240px">
+      <label id="long-select-chip" class="select-chip" for="long-select">
+        <span>語言</span>
+        <select id="long-select"><option>自動判斷（一句中文、一句英文交替時）</option></select>
+      </label>
+    </div>
   </body>
 </html>
