@@ -317,6 +317,27 @@ class TestDashboardRoutes:
         figures = re.findall(r'<span class="home-strip-figure">(\d+)</span>', html)
         assert figures == ["2", "0", "1"]
 
+    def test_home_summary_follows_a_retry_through_the_active_fragment(self, client, db):
+        """The strip updates out of band with the in-progress section, which a
+        retry's refreshJobList refetches, so it never keeps the old failure."""
+        job = Job(filename="broken.mp3", status=JobStatus.FAILED, error="test error")
+        db.insert_job(job)
+        with patch("whisper_ui.web.routes.jobs.enqueue_pipeline"):
+            client.post(f"/jobs/{job.id}/retry")
+
+        html = client.get("/dashboard/active").text
+
+        strip = re.search(r'<div id="home-strip"[^>]*>.*</section>\s*</div>', html, re.S).group(0)
+        assert 'hx-swap-oob="true"' in strip
+        assert re.findall(r'<span class="home-strip-figure">(\d+)</span>', strip) == ["1", "0", "0"]
+
+    def test_home_page_renders_the_summary_strip_in_place(self, client, db):
+        db.insert_job(Job(filename="a.mp3", status=JobStatus.COMPLETED))
+
+        html = client.get("/").text
+
+        assert '<div id="home-strip" class="contents">' in html
+
     def test_dashboard_active_created_at_is_valid_alpine(self, client, db):
         """Regression: |tojson wrapped the ISO timestamp in literal double
         quotes, terminating the double-quoted x-data attribute early. The

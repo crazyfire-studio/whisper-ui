@@ -49,22 +49,28 @@ def _attention_context(db, owner_id: int | None) -> dict:
     }
 
 
+def _summary_context(db, owner_id: int | None) -> dict:
+    """The figures of the summary strip, without the attention counts."""
+    status_counts = db.get_status_counts(owner_id=owner_id)
+    return {
+        "total_jobs": sum(status_counts.values()),
+        "processing_count": status_counts.get(JobStatus.PROCESSING.value, 0),
+        "queued_count": status_counts.get(JobStatus.QUEUED.value, 0),
+        "days": db.daily_summary(days=_SUMMARY_DAYS, owner_id=owner_id),
+    }
+
+
 @router.get("/", response_class=HTMLResponse)
 async def dashboard_page(
     request: Request, db: DbDep, redis: RedisDep, settings: SettingsDep, user: CurrentUserDep, mode: str = "files"
 ):
     owner_id = owner_filter(user)
-    status_counts = db.get_status_counts(owner_id=owner_id)
-    days = db.daily_summary(days=_SUMMARY_DAYS, owner_id=owner_id)
     return templates.TemplateResponse(
         request=request,
         name="dashboard.html",
         context={
             "active_page": "dashboard",
-            "total_jobs": sum(status_counts.values()),
-            "processing_count": status_counts.get(JobStatus.PROCESSING.value, 0),
-            "queued_count": status_counts.get(JobStatus.QUEUED.value, 0),
-            "days": days,
+            **_summary_context(db, owner_id),
             "recent_completed": db.list_jobs_filtered(
                 status=JobStatus.COMPLETED.value, limit=_RECENT_SHOWN, owner_id=owner_id
             ),
@@ -79,10 +85,17 @@ async def dashboard_page(
 async def dashboard_active_fragment(
     request: Request, db: DbDep, redis: RedisDep, settings: SettingsDep, user: CurrentUserDep
 ):
+    owner_id = owner_filter(user)
     return templates.TemplateResponse(
         request=request,
         name="_dashboard_active.html",
-        context=_active_context(db, redis, settings, owner_filter(user)),
+        context={
+            **_active_context(db, redis, settings, owner_id),
+            # The summary strip rides along out of band so its figures match.
+            **_summary_context(db, owner_id),
+            **_attention_context(db, owner_id),
+            "summary_oob": True,
+        },
     )
 
 
