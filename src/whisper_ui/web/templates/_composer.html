@@ -46,7 +46,10 @@
 {{ alert('error', upload_error_msg|trim, 'mb-4') }}
 {% endif %}
 
-<form method="post"
+{#- The static action and enctype are the file upload, for a browser without
+    JavaScript; the page lives at /, which only answers GET. With JavaScript
+    the bindings below follow the chosen source. #}
+<form method="post" action="/upload" enctype="multipart/form-data"
       x-data="uploadForm()"
       :action="tab === 'url' ? '/upload/url' : '/upload'"
       :enctype="tab === 'url' ? 'application/x-www-form-urlencoded' : 'multipart/form-data'"

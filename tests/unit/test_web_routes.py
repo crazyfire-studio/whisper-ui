@@ -361,6 +361,14 @@ class TestUploadRoutes:
         assert "webkitdirectory" in folder_input
         assert "name=" not in folder_input
 
+    def test_home_form_uploads_files_without_javascript(self, client):
+        """Without JavaScript the :action binding never runs, and / only answers GET."""
+        html = client.get("/").text
+
+        form = re.search(r'<form method="post"[^>]*x-data="uploadForm\(\)"[^>]*>', html, re.S).group(0)
+        assert 'action="/upload"' in form
+        assert 'enctype="multipart/form-data"' in form
+
     def test_upload_page_file_pickers_are_reachable_by_keyboard(self, client):
         """WCAG 2.1.1: each picker's input sits inside its label and stays focusable;
         display:none (class "hidden") would take it out of the tab order."""
