@@ -346,6 +346,11 @@ a.home-strip-cell:hover {
 .chip b {
   @apply font-medium text-base-content;
 }
+/* These component rules sit outside any layer and so beat utilities on the
+   same element; put overrides on a child or in a rule here. */
+a.chip:hover {
+  @apply text-base-content;
+}
 .v-actions {
   @apply relative flex flex-wrap items-center gap-2;
 }
