@@ -3,10 +3,12 @@
 {# Title, status and progress of viewer.html for a job without a transcript
    yet. The whole block refetches itself from GET /viewer/{id}/progress every
    5 s while the job runs and after a retry, so the status badge and the card
-   never disagree; that route reloads the page once the transcript is ready. #}
+   never disagree; that route reloads the page once the transcript is ready.
+   data-quiet-poll keeps the polls off the page's loading bar, as the other
+   background polls do. #}
 {%- set failed = job.status.value == 'failed' -%}
 {%- set current = (track|selectattr('state', 'equalto', 'current')|list or [none])[0] -%}
-<div id="viewer-progress" class="flex flex-col gap-4"
+<div id="viewer-progress" class="flex flex-col gap-4" data-quiet-poll
      hx-get="/viewer/{{ job.id }}/progress" hx-swap="outerHTML"
      hx-trigger="{% if not failed %}every 5s, {% endif %}refreshJobList from:body">
 <div class="flex flex-col gap-2">

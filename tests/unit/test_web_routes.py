@@ -1341,7 +1341,7 @@ class TestViewerRoutes:
 
         html = client.get(f"/viewer/{job.id}/progress").text
 
-        assert html.lstrip().startswith('<div id="viewer-progress"')
+        assert html.lstrip().startswith('<div id="viewer-progress" class="flex flex-col gap-4" data-quiet-poll')
         assert f">{ui_labels.STATUS_LABELS['queued']}</span>" in html
         assert ui_labels.VIEWER_IN_PROGRESS in html
         assert ui_labels.STATUS_LABELS["failed"] not in html
