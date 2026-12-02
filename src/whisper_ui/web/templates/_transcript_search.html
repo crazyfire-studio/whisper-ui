@@ -1,0 +1,20 @@
+{% from "_icons.html" import icon_chevron_down, icon_chevron_up, icon_search %}
+{# Search controls for the transcript lines; the page's component mixes in
+   transcriptSearch() from static/transcript.js. Matches are highlighted in
+   place; Enter, Shift+Enter and the arrows step through them. #}
+<div class="flex min-w-0 flex-1 flex-wrap items-center gap-2" role="search">
+  <div class="relative min-w-44 max-w-sm flex-1">
+    <label for="transcript-search" class="sr-only">{{ labels.VIEWER_SEARCH_PLACEHOLDER }}</label>
+    <input id="transcript-search" type="search" class="input input-sm w-full pl-9" autocomplete="off"
+           placeholder="{{ labels.VIEWER_SEARCH_PLACEHOLDER }}"
+           x-model="query" @input.debounce.150ms="onInput()" @search="if (!query) clearSearch()"
+           @keydown.enter.prevent="onEnter($event.shiftKey)">
+    {#- After the input, so its background does not cover the icon. #}
+    <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted">{{ icon_search("w-4 h-4") }}</span>
+  </div>
+  <button type="button" class="btn btn-ghost btn-sm btn-square" disabled :disabled="!matches.length" @click="step(-1)"
+          aria-label="{{ labels.VIEWER_SEARCH_PREVIOUS }}" title="{{ labels.VIEWER_SEARCH_PREVIOUS }}">{{ icon_chevron_up("w-4 h-4") }}</button>
+  <button type="button" class="btn btn-ghost btn-sm btn-square" disabled :disabled="!matches.length" @click="step(1)"
+          aria-label="{{ labels.VIEWER_SEARCH_NEXT }}" title="{{ labels.VIEWER_SEARCH_NEXT }}">{{ icon_chevron_down("w-4 h-4") }}</button>
+  <span class="text-xs text-muted" aria-live="polite" x-text="countText()">{% if search_on_enter %}{{ labels.VIEWER_SEARCH_TEXTS.onEnter }}{% endif %}</span>
+</div>

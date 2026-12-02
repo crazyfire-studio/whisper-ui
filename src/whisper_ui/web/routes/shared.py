@@ -65,7 +65,7 @@ async def shared_viewer(request: Request, share_token: str, db: DbDep, filestore
             "speaker_colors": speaker_colors,
             "media_available": media_available,
             "media_is_video": media_is_video,
-            "search_disabled": len(result.segments) > VIEWER_SEARCH_SEGMENT_LIMIT,
+            "search_on_enter": len(result.segments) > VIEWER_SEARCH_SEGMENT_LIMIT,
             "share_token": share_token,
         },
     )

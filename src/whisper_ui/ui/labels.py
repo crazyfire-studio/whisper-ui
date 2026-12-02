@@ -200,11 +200,16 @@ VIEWER_NOT_COMPLETED = "任務尚未完成。狀態：{status}"
 VIEWER_RESULT_NOT_FOUND = "找不到結果檔案。"
 VIEWER_METADATA = "時長：{minutes}分{seconds}秒 | 段落：{segments} | 語言：{language}"
 VIEWER_NO_SEGMENTS = "轉錄結果中無段落資料。"
-VIEWER_SEARCH_PLACEHOLDER = "輸入關鍵字篩選..."
-VIEWER_SEARCH_NO_RESULTS = "找不到符合的段落。"
-VIEWER_SEARCH_DISABLED = (
-    "段落過多（{count} 段），已停用即時搜尋以避免瀏覽器卡頓。請改用瀏覽器內建搜尋（Ctrl/Cmd + F）或匯出 TXT 後搜尋。"
-)
+VIEWER_SEARCH_PLACEHOLDER = "搜尋逐字稿"
+VIEWER_SEARCH_NO_RESULTS = "找不到符合的段落"
+VIEWER_SEARCH_PREVIOUS = "上一筆"
+VIEWER_SEARCH_NEXT = "下一筆"
+# Texts static/transcript.js shows beside the search box.
+VIEWER_SEARCH_TEXTS: dict[str, str] = {
+    "count": "第 {n}／{total} 筆",
+    "none": VIEWER_SEARCH_NO_RESULTS,
+    "onEnter": "段落較多，按 Enter 開始搜尋",
+}
 VIEWER_EMPTY_STATE = "請從上方選擇一個已完成的任務來檢視轉錄結果。"
 VIEWER_COPY = "複製全文"
 VIEWER_COPIED = "已複製"
@@ -237,6 +242,7 @@ VIEWER_SHORTCUTS_FOCUS_SEARCH = "聚焦搜尋"
 VIEWER_SHORTCUTS_NAV = "上一段／下一段"
 VIEWER_SHORTCUTS_COPY = "複製目前段落"
 VIEWER_SHORTCUTS_CLEAR = "清除搜尋"
+VIEWER_SHORTCUTS_MATCHES = "下一筆／上一筆搜尋結果"
 VIEWER_SHORTCUTS_PLAY_PAUSE = "播放／暫停"
 VIEWER_SHORTCUTS_SEEK = "快退／快進 5 秒"
 VIEWER_PLAYER_UNAVAILABLE = "您的瀏覽器不支援播放此媒體格式。"

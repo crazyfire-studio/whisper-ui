@@ -429,6 +429,10 @@ a.chip:hover {
 .player-head {
   @apply pointer-events-none absolute -inset-y-1 -ml-px w-0.5 rounded-full bg-base-content;
 }
+/* Search matches (static/transcript.js) as ticks along the top of the strip. */
+.player-hit {
+  @apply pointer-events-none absolute -top-1.5 h-2 w-0.5 -ml-px rounded-xs bg-warning-text;
+}
 .player-tools {
   @apply flex items-center gap-1;
 }
@@ -505,6 +509,13 @@ a.chip:hover {
 .speaker-8 { color: var(--speaker-8); }
 .speaker-other { color: var(--speaker-other); }
 /* The name stays in the text color; the mark carries the speaker's color and shape. */
+/* Search highlights; the match Enter or the arrows moved to stands out. */
+.segment-text mark {
+  @apply rounded-xs bg-warning-soft px-0.5 text-inherit;
+}
+.segment-text mark.is-current {
+  @apply outline-2 outline-warning-text;
+}
 .speaker-label {
   @apply mr-1 inline-flex items-center gap-1 text-xs font-medium text-base-content;
 }

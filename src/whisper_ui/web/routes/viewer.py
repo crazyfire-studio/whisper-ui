@@ -98,7 +98,8 @@ async def viewer_page(
         else:
             speaker_colors = _build_speaker_colors(result.segments)
 
-    search_disabled = result is not None and len(result.segments) > VIEWER_SEARCH_SEGMENT_LIMIT
+    # Searching a very long transcript on every keystroke would stall the tab.
+    search_on_enter = result is not None and len(result.segments) > VIEWER_SEARCH_SEGMENT_LIMIT
     # The Download Media button is only useful when the URL job's
     # downloaded media file is still on disk. Retention can reclaim it
     # while the transcript stays — checking here keeps the template free
@@ -117,7 +118,7 @@ async def viewer_page(
             "result": result,
             "error": error,
             "speaker_colors": speaker_colors,
-            "search_disabled": search_disabled,
+            "search_on_enter": search_on_enter,
             "media_available": media_available,
             "media_is_video": media_is_video,
             "media_format": media_path.suffix.lstrip(".").upper() if media_available else "",

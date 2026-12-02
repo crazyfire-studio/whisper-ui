@@ -12,6 +12,7 @@
   <head>
     <meta charset="utf-8" />
     <link rel="stylesheet" href="../../src/whisper_ui/web/static/style.css" />
+    <script src="../../src/whisper_ui/web/static/transcript.js"></script>
   </head>
   <body>
     <!-- No data-theme wrapper: exercises the pre-hydration / JS-off state
@@ -60,6 +61,12 @@
       <div id="hidden-line" class="segment" data-speaker="speaker-1">hidden</div>
       <div id="shown-line" class="segment" data-speaker="speaker-2">shown</div>
       <div class="player-strip"><span id="faded-turn" class="player-turn speaker-1" style="left: 0; width: 40%"></span></div>
+    </div>
+    <!-- Transcript lines for static/transcript.js. -->
+    <div id="search-lines">
+      <div class="segment" data-start="0"><span class="segment-text">Alpha beta &lt;b&gt;</span></div>
+      <div class="segment" data-start="5"><span class="segment-text">gamma</span></div>
+      <div class="segment" data-start="9"><span class="segment-text">beta again, BETA</span></div>
     </div>
     <!-- An element Alpine has not initialized yet (no Alpine on this page). -->
     <p id="cloaked" x-cloak>cloaked</p>
