@@ -127,6 +127,22 @@ def _parent_background(locator) -> tuple[int, int, int]:
     return _opaque_rgb(locator.locator("xpath=.."), "backgroundColor")
 
 
+@pytest.mark.parametrize("element_id", ["muted-100-light", "muted-200-light", "muted-100-dark", "muted-200-dark"])
+def test_muted_text_meets_aa_on_its_surface(page: Page, element_id: str) -> None:
+    page.goto(_HARNESS.resolve().as_uri())
+    text = page.locator(f"#{element_id}")
+    ratio = _contrast(_opaque_rgb(text, "color"), _parent_background(text))
+    assert ratio >= _AA_TEXT, f"{element_id}: muted text contrast {ratio:.2f} < {_AA_TEXT}"
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_warning_text_meets_aa_on_base_200(page: Page, theme: str) -> None:
+    page.goto(_HARNESS.resolve().as_uri())
+    text = page.locator(f"#warn-200-{theme}")
+    ratio = _contrast(_opaque_rgb(text, "color"), _parent_background(text))
+    assert ratio >= _AA_TEXT, f"{theme}: warning text contrast {ratio:.2f} < {_AA_TEXT}"
+
+
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_primary_button_text_meets_aa_on_its_fill(page: Page, theme: str) -> None:
     page.goto(_HARNESS.resolve().as_uri())

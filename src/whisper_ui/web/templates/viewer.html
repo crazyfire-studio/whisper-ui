@@ -21,7 +21,7 @@
 
 {% if not result and not error %}
 {# No job selected — redirect should handle this, but fallback #}
-<div class="text-center py-16 opacity-60">
+<div class="text-center py-16 text-muted">
   <svg class="w-12 h-12 mx-auto mb-3 opacity-30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
   </svg>
@@ -40,7 +40,7 @@
 
 {% if job.source_url %}
 <p class="text-sm mb-1">
-  <span class="opacity-50">{{ labels.VIEWER_SOURCE_URL }}：</span>
+  <span class="text-muted">{{ labels.VIEWER_SOURCE_URL }}：</span>
   <a href="{{ job.source_url }}" target="_blank" rel="noopener noreferrer"
      class="link link-primary">{{ job.source_url }}</a>
 </p>
@@ -49,7 +49,7 @@
 {% if result.duration > 0 %}
 {% set minutes = (result.duration // 60)|int %}
 {% set seconds = (result.duration % 60)|int %}
-<p class="text-sm opacity-50 mb-4">{{ labels.VIEWER_METADATA.format(minutes=minutes, seconds=seconds, segments=result.segments|length, language=result.language) }}</p>
+<p class="text-sm text-muted mb-4">{{ labels.VIEWER_METADATA.format(minutes=minutes, seconds=seconds, segments=result.segments|length, language=result.language) }}</p>
 {% endif %}
 
 {% if media_available %}
@@ -155,10 +155,10 @@
     {# Search + keyboard shortcut hint #}
     <div class="flex flex-wrap items-center gap-2">
       <div class="relative max-w-sm flex-1 min-w-[180px]">
-        <span class="absolute left-3 top-1/2 -translate-y-1/2 opacity-40">{{ icon_search("w-4 h-4") }}</span>
+        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-muted">{{ icon_search("w-4 h-4") }}</span>
         <input type="search" class="input input-sm w-full pl-9 pr-20" x-model="search"
                placeholder="{{ labels.VIEWER_SEARCH_PLACEHOLDER }}">
-        <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs opacity-40"
+        <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted"
               x-show="search"
               x-text="matchCount + ' / {{ result.segments|length }}'"></span>
       </div>
@@ -169,7 +169,7 @@
         <span class="hidden sm:inline">{{ labels.VIEWER_SHORTCUTS_TITLE }}</span>
       </button>
     </div>
-    <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs mt-2 opacity-70"
+    <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs mt-2 text-muted"
         x-show="shortcutsOpen" x-transition.opacity x-cloak>
       <div class="flex items-center gap-2"><kbd class="kbd kbd-xs">/</kbd><span>{{ labels.VIEWER_SHORTCUTS_FOCUS_SEARCH }}</span></div>
       <div class="flex items-center gap-2"><kbd class="kbd kbd-xs">↑</kbd><kbd class="kbd kbd-xs">↓</kbd><span>{{ labels.VIEWER_SHORTCUTS_NAV }}</span></div>
@@ -195,11 +195,11 @@
          x-show="!search || $el.dataset.text.includes(search.toLowerCase())"
          x-transition.opacity{% endif %}>
       {% if media_available %}
-      <button type="button" class="timestamp-btn text-xs font-mono opacity-40 whitespace-nowrap pt-0.5"
+      <button type="button" class="timestamp-btn text-xs font-mono text-muted whitespace-nowrap pt-0.5"
               title="{{ labels.VIEWER_SEEK_TO }}"
               @click="seekTo({{ seg.start }})">{{ seg.start|format_time }}</button>
       {% else %}
-      <code class="text-xs font-mono opacity-40 whitespace-nowrap pt-0.5">{{ seg.start|format_time }}</code>
+      <code class="text-xs font-mono text-muted whitespace-nowrap pt-0.5">{{ seg.start|format_time }}</code>
       {% endif %}
       <div class="flex-1 min-w-0">
         {% if seg.speaker %}
@@ -220,7 +220,7 @@
         <span {% if not search_disabled %}data-raw="{{ seg.text|e }}"
               x-html="window.whisperHighlight($el.dataset.raw, search)"{% endif %}>{{ seg.text }}</span>
       </div>
-      <button class="btn btn-ghost btn-xs opacity-60 hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 transition-opacity flex-shrink-0"
+      <button class="btn btn-ghost btn-xs text-muted hover:text-base-content focus-visible:text-base-content transition-colors flex-shrink-0"
               type="button"
               title="{{ labels.VIEWER_COPY_SEGMENT }}"
               aria-label="{{ labels.VIEWER_COPY_SEGMENT }}"
@@ -232,7 +232,7 @@
     {% endfor %}
   </div>
   {% if not search_disabled %}
-  <p class="text-center py-8 opacity-50"
+  <p class="text-center py-8 text-muted"
      x-show="search && matchCount === 0"
      x-transition.opacity>
     {{ labels.VIEWER_SEARCH_NO_RESULTS }}
@@ -258,7 +258,7 @@
     </div>
   </div>
 </div>
-<p class="text-sm opacity-50">{{ labels.VIEWER_NO_SEGMENTS }}</p>
+<p class="text-sm text-muted">{{ labels.VIEWER_NO_SEGMENTS }}</p>
 {% endif %}
 
 {% endif %}

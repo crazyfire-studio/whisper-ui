@@ -23,11 +23,11 @@
     <div class="card-body p-8">
       {% if bootstrap %}
       <h1 class="text-2xl font-medium mb-2">{{ labels.AUTH_BOOTSTRAP_HEADER }}</h1>
-      <p class="text-sm opacity-60 mb-4">{{ labels.AUTH_BOOTSTRAP_DESCRIPTION }}</p>
+      <p class="text-sm text-muted mb-4">{{ labels.AUTH_BOOTSTRAP_DESCRIPTION }}</p>
       {{ alert('warning', labels.AUTH_BOOTSTRAP_WARNING, 'mb-6') }}
       {% else %}
       <h1 class="text-2xl font-medium mb-2">{{ labels.AUTH_REGISTER_HEADER }}</h1>
-      <p class="text-sm opacity-60 mb-6">{{ labels.AUTH_REGISTER_DESCRIPTION }}</p>
+      <p class="text-sm text-muted mb-6">{{ labels.AUTH_REGISTER_DESCRIPTION }}</p>
       {% endif %}
 
       {% if error_message %}
@@ -44,7 +44,7 @@
                  class="input input-bordered w-full"
                  minlength="3" maxlength="32"
                  pattern="[A-Za-z0-9_-]{3,32}">
-          <p class="text-xs opacity-50 mt-1">{{ labels.AUTH_USERNAME_HELP }}</p>
+          <p class="text-xs text-muted mt-1">{{ labels.AUTH_USERNAME_HELP }}</p>
         </div>
 
         <div x-data="{ showPassword: false }">
@@ -58,7 +58,7 @@
                    class="input input-bordered w-full pr-12"
                    minlength="8">
             <button type="button"
-                    class="absolute inset-y-0 right-0 px-3 flex items-center opacity-60 hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 transition-opacity"
+                    class="absolute inset-y-0 right-0 px-3 flex items-center text-muted hover:text-base-content focus-visible:text-base-content transition-colors"
                     :aria-label="showPassword ? '{{ labels.AUTH_PASSWORD_HIDE }}' : '{{ labels.AUTH_PASSWORD_SHOW }}'"
                     :title="showPassword ? '{{ labels.AUTH_PASSWORD_HIDE }}' : '{{ labels.AUTH_PASSWORD_SHOW }}'"
                     @click="showPassword = !showPassword">
@@ -70,7 +70,7 @@
               </template>
             </button>
           </div>
-          <p class="text-xs opacity-50 mt-1">{{ labels.AUTH_PASSWORD_HELP }}</p>
+          <p class="text-xs text-muted mt-1">{{ labels.AUTH_PASSWORD_HELP }}</p>
         </div>
 
         <button type="submit" class="btn btn-primary w-full">
@@ -80,7 +80,7 @@
 
       {% if not bootstrap %}
       <div class="text-center mt-4">
-        <a href="/login" class="link link-hover text-sm opacity-70">
+        <a href="/login" class="link link-hover text-sm text-muted">
           {{ labels.AUTH_LOGIN_LINK }}
         </a>
       </div>

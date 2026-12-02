@@ -26,7 +26,7 @@
   <dialog x-ref="rtDialog" class="modal">
     <div class="modal-box">
       <h3 class="text-lg font-bold">{{ labels.JOBS_RE_TRANSCRIBE_TITLE }}</h3>
-      <p class="text-sm opacity-60 py-2">{{ labels.JOBS_RE_TRANSCRIBE_DESC }}</p>
+      <p class="text-sm text-muted py-2">{{ labels.JOBS_RE_TRANSCRIBE_DESC }}</p>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-2">
         <fieldset class="fieldset w-full">
@@ -53,7 +53,7 @@
             <input type="checkbox" class="toggle toggle-primary toggle-sm"
                    x-model="diarization" {% if not diarization_available %}disabled{% endif %}>
             <span>{{ labels.UPLOAD_ENABLE_DIARIZATION }}
-              {% if not diarization_available %}<span class="text-xs opacity-60">（{{ labels.UPLOAD_DIARIZATION_UNAVAILABLE }}）</span>{% endif %}
+              {% if not diarization_available %}<span class="text-xs text-muted">（{{ labels.UPLOAD_DIARIZATION_UNAVAILABLE }}）</span>{% endif %}
             </span>
           </label>
           <div x-show="diarization" x-transition class="ml-12 mt-2">
@@ -76,7 +76,7 @@
             <input type="checkbox" class="toggle toggle-primary toggle-sm"
                    x-model="llm" {% if not llm_correction_available %}disabled{% endif %}>
             <span>{{ labels.UPLOAD_ENABLE_LLM_CORRECTION }}
-              {% if not llm_correction_available %}<span class="text-xs opacity-60">（{{ labels.UPLOAD_LLM_CORRECTION_UNAVAILABLE }}）</span>{% endif %}
+              {% if not llm_correction_available %}<span class="text-xs text-muted">（{{ labels.UPLOAD_LLM_CORRECTION_UNAVAILABLE }}）</span>{% endif %}
             </span>
           </label>
         </div>

@@ -47,8 +47,13 @@
      data-theme and inside a nested [data-theme="whisper-light"] subtree. */
   --whisper-line: oklch(80% 0.01 260); /* card/divider border; see border-line */
   --whisper-loader: oklch(52% 0.13 168); /* #page-loader progress bar */
+  /* Secondary text as a real color instead of opacity-N on base-content,
+     which fell to 2.4-4.3:1. 6.1:1 on base-200, 5.7:1 on base-300. */
+  --whisper-text-muted: oklch(48% 0.015 230);
   /* Boundaries of inputs and other controls (WCAG 1.4.11 asks 3:1). */
   --whisper-line-strong: oklch(62% 0.012 210);
+  /* Warning as text: the amber warning fill is a background, 2.5:1 as text. */
+  --whisper-warning-text: oklch(50% 0.11 65);
   --speaker-1: oklch(55% 0.2 240);
   --speaker-2: oklch(55% 0.2 25);
   --speaker-3: oklch(55% 0.2 168);
@@ -98,7 +103,9 @@
   /* Dark counterparts of the custom tokens (see the light theme block). */
   --whisper-line: oklch(42% 0.02 260);
   --whisper-loader: oklch(74% 0.12 168);
+  --whisper-text-muted: oklch(74% 0.012 220);
   --whisper-line-strong: oklch(55% 0.015 220);
+  --whisper-warning-text: oklch(82% 0.13 80);
   --speaker-1: oklch(75% 0.15 240);
   --speaker-2: oklch(75% 0.15 25);
   --speaker-3: oklch(75% 0.15 168);
@@ -123,6 +130,8 @@
 @theme inline {
   --color-line: var(--whisper-line);
   --color-line-strong: var(--whisper-line-strong);
+  --color-muted: var(--whisper-text-muted);
+  --color-warning-text: var(--whisper-warning-text);
 }
 
 /* Control boundaries: daisyUI draws them at 20% base-content (about 1.4:1).
@@ -489,9 +498,5 @@ dialog {
   .btn-sm, .btn-xs {
     min-height: 44px;
     min-width: 44px;
-  }
-  /* Show segment copy buttons on touch devices (no hover) */
-  .segment .btn-ghost.btn-xs {
-    opacity: 0.5;
   }
 }
