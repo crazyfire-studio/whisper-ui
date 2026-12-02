@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon_activity, icon_circle_alert, icon_circle_check, icon_chevron_right, icon_inbox %}
+{% from "_icons.html" import icon_chevron_right, icon_inbox %}
 
 {% block content %}
 <h1 class="sr-only">{{ labels.NAV_DASHBOARD }}</h1>
@@ -10,53 +10,9 @@
     {% include "_composer.html" %}
   </section>
 
-  {% if total_jobs %}
-  {%- set today = days[-1] -%}
-  {%- set delta = today.completed - days[-2].completed -%}
-  {%- set week_completed = days|sum(attribute='completed') -%}
-  {%- set week_hours = (days|sum(attribute='completed_audio_seconds')) / 3600 -%}
-  {%- set week_max = [days|map(attribute='completed')|max, 1]|max -%}
-  {%- set attention_total = attention_failed + attention_warned -%}
-  <section class="home-strip card border border-line" aria-label="{{ labels.HOME_SUMMARY }}">
-    <a href="#dashboard-active" class="home-strip-cell">
-      <span class="home-strip-label">{{ icon_activity("w-4 h-4") }}{{ labels.HOME_ACTIVE }}</span>
-      <span class="home-strip-figure">{{ processing_count + queued_count }}</span>
-      <span class="home-strip-sub">{{ labels.HOME_ACTIVE_SUB.format(processing=processing_count, queued=queued_count) }}</span>
-    </a>
-    {% if attention_total %}
-    <a href="#attention-title" class="home-strip-cell is-alert">
-    {% else %}
-    <div class="home-strip-cell">
-    {% endif %}
-      <span class="home-strip-label">{{ icon_circle_alert("w-4 h-4") }}{{ labels.HOME_ATTENTION }}</span>
-      <span class="home-strip-figure">{{ attention_total }}</span>
-      <span class="home-strip-sub">{{ labels.HOME_ATTENTION_SUB.format(failed=attention_failed, warned=attention_warned) }}</span>
-    {% if attention_total %}</a>{% else %}</div>{% endif %}
-    <div class="home-strip-cell">
-      <span class="home-strip-label">{{ icon_circle_check("w-4 h-4") }}{{ labels.HOME_TODAY }}</span>
-      <span class="home-strip-figure">{{ today.completed }}</span>
-      <span class="home-strip-sub">
-        <span class="badge badge-sm badge-soft {% if delta >= 0 %}badge-success{% else %}badge-ghost{% endif %} tabular-nums">{{ '%+d'|format(delta) }}</span>
-        {{ labels.HOME_TODAY_DELTA }}
-      </span>
-    </div>
-    <div class="home-strip-cell">
-      <span class="home-strip-label">{{ labels.HOME_WEEK }}</span>
-      <div class="home-mini" aria-hidden="true">
-        {% for day in days %}
-        <span class="home-mini-bar{% if loop.last %} is-today{% endif %}" style="--v: {{ day.completed }}; --max: {{ week_max }}"
-              title="{{ labels.HOME_DAY_TIP.format(date=day.day.strftime('%m/%d'), weekday=labels.WEEKDAYS[day.day.weekday()], completed=day.completed, failed=day.failed) }}"></span>
-        {% endfor %}
-      </div>
-      <ul class="sr-only">
-        {% for day in days %}
-        <li>{{ labels.HOME_DAY_TIP.format(date=day.day.strftime('%m/%d'), weekday=labels.WEEKDAYS[day.day.weekday()], completed=day.completed, failed=day.failed) }}</li>
-        {% endfor %}
-      </ul>
-      <span class="home-strip-sub tabular-nums">{{ labels.HOME_WEEK_SUB.format(count=week_completed, hours='%.1f'|format(week_hours)) }}</span>
-    </div>
-  </section>
+  {% include "_home_strip.html" %}
 
+  {% if total_jobs %}
   {% include "_dashboard_active.html" %}
 
   {% if recent_completed %}
