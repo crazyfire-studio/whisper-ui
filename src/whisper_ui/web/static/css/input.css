@@ -63,14 +63,15 @@
   --whisper-danger-border: oklch(88% 0.05 25);
   --whisper-warning-soft: oklch(96.5% 0.04 85);
   --whisper-warning-border: oklch(87% 0.07 80);
-  --speaker-1: oklch(55% 0.2 240);
-  --speaker-2: oklch(55% 0.2 25);
-  --speaker-3: oklch(55% 0.2 168);
-  --speaker-4: oklch(55% 0.2 310);
-  --speaker-5: oklch(55% 0.2 80);
-  --speaker-6: oklch(55% 0.2 130);
-  --speaker-7: oklch(55% 0.2 200);
-  --speaker-8: oklch(55% 0.2 55);
+  --speaker-1: #257de0;
+  --speaker-2: #f47230;
+  --speaker-3: #00b894;
+  --speaker-4: #f2a600;
+  --speaker-5: #ee7fac;
+  --speaker-6: #008a17;
+  --speaker-7: #6a4ce2;
+  --speaker-8: #ec4647;
+  --speaker-other: oklch(62% 0.01 220);
 }
 
 /* Custom dark theme */
@@ -121,14 +122,15 @@
   --whisper-danger-border: oklch(40% 0.08 25);
   --whisper-warning-soft: oklch(27% 0.04 80);
   --whisper-warning-border: oklch(42% 0.07 80);
-  --speaker-1: oklch(75% 0.15 240);
-  --speaker-2: oklch(75% 0.15 25);
-  --speaker-3: oklch(75% 0.15 168);
-  --speaker-4: oklch(75% 0.15 310);
-  --speaker-5: oklch(75% 0.15 80);
-  --speaker-6: oklch(75% 0.15 130);
-  --speaker-7: oklch(75% 0.15 200);
-  --speaker-8: oklch(75% 0.15 55);
+  --speaker-1: #338ced;
+  --speaker-2: #e76624;
+  --speaker-3: #00a888;
+  --speaker-4: #d28e05;
+  --speaker-5: #e24d8b;
+  --speaker-6: #0aac23;
+  --speaker-7: #9887ef;
+  --speaker-8: #eb6263;
+  --speaker-other: oklch(62% 0.01 220);
 }
 
 @theme {
@@ -437,6 +439,14 @@ a.home-strip-cell:hover {
 .speaker-6 { color: var(--speaker-6); }
 .speaker-7 { color: var(--speaker-7); }
 .speaker-8 { color: var(--speaker-8); }
+.speaker-other { color: var(--speaker-other); }
+/* The name stays in the text color; the mark carries the speaker's color and shape. */
+.speaker-label {
+  @apply mr-1 inline-flex items-center gap-1 text-xs font-medium text-base-content;
+}
+.speaker-mark {
+  @apply size-3 shrink-0 fill-current;
+}
 
 /* Media player wrapper */
 .player-wrapper {

@@ -1,0 +1,47 @@
+{% from "_icons.html" import icon_copy %}
+{% from "_speaker_marks.html" import speaker_mark %}
+{# Transcript segments, shared by viewer.html and shared_viewer.html. Needs
+   result, speaker_colors, media_available and search_disabled; copy_buttons
+   adds a copy button to each line. Lives inside the page's Alpine component,
+   which provides search, currentSegIdx and seekTo. #}
+<div>
+  {% for seg in result.segments %}
+  <div class="segment group flex gap-3 py-2 px-3 rounded-box hover:bg-base-200 transition-colors"
+       data-seg-idx="{{ loop.index0 }}" data-start="{{ seg.start }}" data-end="{{ seg.end }}"
+       :class="{ 'segment-active': currentSegIdx === {{ loop.index0 }} }"
+       {% if not search_disabled %}data-text="{{ seg.text|lower|e }}"
+       x-show="!search || $el.dataset.text.includes(search.toLowerCase())"
+       x-transition.opacity{% endif %}>
+    {% if media_available %}
+    <button type="button" class="timestamp-btn text-xs font-mono text-muted whitespace-nowrap pt-0.5"
+            title="{{ labels.VIEWER_SEEK_TO }}"
+            @click="seekTo({{ seg.start }})">{{ seg.start|format_time }}</button>
+    {% else %}
+    <code class="text-xs font-mono text-muted whitespace-nowrap pt-0.5">{{ seg.start|format_time }}</code>
+    {% endif %}
+    <div class="flex-1 min-w-0">
+      {% if seg.speaker %}
+      <strong class="speaker-label">{{ speaker_mark(speaker_colors[seg.speaker]) }}{{ seg.speaker }}</strong>
+      {% endif %}
+      {#- Text renders server-side so it survives Alpine/JS failure; x-html
+          re-renders it (with search highlighting) only when Alpine is alive.
+          A huge transcript has search turned off for performance, so there is
+          nothing to highlight and the per-segment data-raw copy + x-html eval
+          would be wasted work. Reading from data-raw also avoids tojson's
+          quotes breaking the attribute. -#}
+      <span {% if not search_disabled %}data-raw="{{ seg.text|e }}"
+            x-html="window.whisperHighlight($el.dataset.raw, search)"{% endif %}>{{ seg.text }}</span>
+    </div>
+    {% if copy_buttons %}
+    <button class="btn btn-ghost btn-xs text-muted hover:text-base-content focus-visible:text-base-content transition-colors flex-shrink-0"
+            type="button"
+            title="{{ labels.VIEWER_COPY_SEGMENT }}"
+            aria-label="{{ labels.VIEWER_COPY_SEGMENT }}"
+            data-copy-text="{{ seg.text|e }}"
+            @click="navigator.clipboard.writeText($el.dataset.copyText)">
+      {{ icon_copy("w-3 h-3") }}
+    </button>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>

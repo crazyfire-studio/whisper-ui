@@ -2,6 +2,7 @@
 {% from "_icons.html" import icon_arrow_left, icon_copy, icon_download, icon_rotate_ccw, icon_search, icon_volume_x %}
 {% from "_alert.html" import alert %}
 {% from "_retranscribe_event.html" import open_retranscribe %}
+{% from "_speaker_marks.html" import speaker_mark_defs %}
 
 {% block content %}
 <a href="/jobs" class="link link-hover inline-flex items-center gap-1 text-sm mb-4">{{ icon_arrow_left("w-4 h-4") }}{{ labels.NAV_JOBS }}</a>
@@ -27,6 +28,7 @@
 
 {# Transcript display #}
 {% if result %}
+{{ speaker_mark_defs() }}
 <div class="flex flex-col gap-4">
 {% include "_viewer_head.html" %}
 {% if job.quality_warning %}{{ alert('warning', job.quality_warning) }}{% endif %}
@@ -43,7 +45,6 @@
 {% if media_available or timeline %}{% include "_viewer_player.html" %}{% endif %}
 
 {% if result.segments %}
-{% set _speaker_glyphs = ['●', '▲', '■', '◆', '★', '✦', '◉', '♦'] %}
 <div x-data="viewerData({{ result.segments|length }})"
      x-init="initPlayer()"
 @keydown.window="
@@ -97,54 +98,8 @@
     {% endif %}
   </div>
 
-  {# Segments #}
-  <div>
-    {% for seg in result.segments %}
-    {%- set _color_class = speaker_colors.get(seg.speaker, '') if seg.speaker else '' -%}
-    {%- set _glyph_idx_raw = _color_class.rsplit('-', 1)[-1] if _color_class else '' -%}
-    <div class="segment group flex gap-3 py-2 px-3 rounded-box hover:bg-base-200 transition-colors"
-         data-seg-idx="{{ loop.index0 }}" data-start="{{ seg.start }}" data-end="{{ seg.end }}"
-         :class="{ 'segment-active': currentSegIdx === {{ loop.index0 }} }"
-         {% if not search_disabled %}data-text="{{ seg.text|lower|e }}"
-         x-show="!search || $el.dataset.text.includes(search.toLowerCase())"
-         x-transition.opacity{% endif %}>
-      {% if media_available %}
-      <button type="button" class="timestamp-btn text-xs font-mono text-muted whitespace-nowrap pt-0.5"
-              title="{{ labels.VIEWER_SEEK_TO }}"
-              @click="seekTo({{ seg.start }})">{{ seg.start|format_time }}</button>
-      {% else %}
-      <code class="text-xs font-mono text-muted whitespace-nowrap pt-0.5">{{ seg.start|format_time }}</code>
-      {% endif %}
-      <div class="flex-1 min-w-0">
-        {% if seg.speaker %}
-        <strong class="text-xs font-medium {{ _color_class }}">
-          {% if _glyph_idx_raw in ('1','2','3','4','5','6','7','8') %}
-          <span class="font-mono mr-0.5" aria-hidden="true">{{ _speaker_glyphs[_glyph_idx_raw|int - 1] }}</span>
-          {% endif %}
-          [{{ seg.speaker }}]
-        </strong>
-        {% endif %}
-        {#- Text renders server-side so it survives Alpine/JS failure; x-html
-            re-renders it (with search highlighting) only when Alpine is alive.
-            Gated on the same search_disabled flag as the row above (line ~168):
-            a huge transcript has search turned off for performance, so there is
-            nothing to highlight and the per-segment data-raw copy + x-html eval
-            would be wasted work. Reading from data-raw also avoids tojson's
-            quotes breaking the attribute. -#}
-        <span {% if not search_disabled %}data-raw="{{ seg.text|e }}"
-              x-html="window.whisperHighlight($el.dataset.raw, search)"{% endif %}>{{ seg.text }}</span>
-      </div>
-      <button class="btn btn-ghost btn-xs text-muted hover:text-base-content focus-visible:text-base-content transition-colors flex-shrink-0"
-              type="button"
-              title="{{ labels.VIEWER_COPY_SEGMENT }}"
-              aria-label="{{ labels.VIEWER_COPY_SEGMENT }}"
-              data-copy-text="{{ seg.text|e }}"
-              @click="navigator.clipboard.writeText($el.dataset.copyText)">
-        {{ icon_copy("w-3 h-3") }}
-      </button>
-    </div>
-    {% endfor %}
-  </div>
+  {% set copy_buttons = true %}
+  {% include "_transcript_lines.html" %}
   {% if not search_disabled %}
   <p class="text-center py-8 text-muted"
      x-show="search && matchCount === 0"
