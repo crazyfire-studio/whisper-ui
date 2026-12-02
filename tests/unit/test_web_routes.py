@@ -312,6 +312,18 @@ class TestUploadRoutes:
         assert "webkitdirectory" in folder_input
         assert "name=" not in folder_input
 
+    def test_upload_page_file_pickers_are_reachable_by_keyboard(self, client):
+        """WCAG 2.1.1: each picker's input sits inside its label and stays focusable;
+        display:none (class "hidden") would take it out of the tab order."""
+        html = client.get("/upload").text
+
+        for input_id in ("upload-files", "upload-folder"):
+            picker = re.search(rf'<label class="btn[^"]*">(?:(?!</label>).)*id="{input_id}"[^>]*>', html, re.S)
+            assert picker, input_id
+            field = re.search(rf'<input type="file" id="{input_id}"[^>]*>', html, re.S).group(0)
+            assert 'class="sr-only"' in field
+            assert 'class="hidden"' not in field
+
     def test_upload_page_states_the_limits_before_upload(self, client, settings):
         html = client.get("/upload").text
 
@@ -1848,6 +1860,18 @@ class TestUploadRequestSizeLimit:
         assert re.search(r'name="llm_correction_enabled"[^>]*\sdisabled', html)
         assert ui_labels.UPLOAD_DIARIZATION_UNAVAILABLE in html
         assert ui_labels.UPLOAD_LLM_CORRECTION_UNAVAILABLE in html
+
+    def test_upload_page_ties_each_unavailable_reason_to_its_setting(self, client, app):
+        app.state.settings = app.state.settings.model_copy(update={"hf_token": "", "ollama_base_url": ""})
+
+        html = client.get("/upload").text
+
+        for field, reason_id in (
+            ("enable_diarization", "diarization-unavailable"),
+            ("llm_correction_enabled", "llm-correction-unavailable"),
+        ):
+            assert re.search(rf'name="{field}"[^>]*aria-describedby="{reason_id}"', html)
+            assert f'id="{reason_id}"' in html
 
     def test_speaker_count_offers_auto_and_every_allowed_count(self, client):
         html = client.get("/upload").text
