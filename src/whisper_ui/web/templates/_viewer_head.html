@@ -1,0 +1,100 @@
+{% from "_icons.html" import icon_check, icon_chevron_down, icon_circle_check, icon_clock, icon_copy, icon_cpu, icon_download, icon_ellipsis, icon_file_audio, icon_file_text, icon_languages, icon_link, icon_rotate_ccw, icon_share, icon_users %}
+{% from "_menu.html" import menu %}
+{% from "_retranscribe_event.html" import open_retranscribe %}
+{# Title, facts and actions of a finished transcript (viewer.html). #}
+{%- set has_text = result.segments|length > 0 -%}
+{%- set media_label = labels.VIEWER_MEDIA_VIDEO if media_is_video else labels.VIEWER_MEDIA_AUDIO -%}
+<div class="v-head">
+  <div class="v-titlebox">
+    <h1 class="v-title">{{ job.filename }}</h1>
+    <div class="chips">
+      {% if result.duration > 0 %}<span class="chip">{{ icon_clock("w-3.5 h-3.5") }}<b class="tabular-nums">{{ result.duration|format_time }}</b></span>{% endif %}
+      {% if speaker_colors %}<span class="chip">{{ icon_users("w-3.5 h-3.5") }}{{ labels.VIEWER_SPEAKER_COUNT.format(count=speaker_colors|length) }}</span>{% endif %}
+      {% if has_text %}<span class="chip">{{ icon_file_text("w-3.5 h-3.5") }}{{ labels.VIEWER_SEGMENT_COUNT.format(count="{:,}".format(result.segments|length)) }}</span>{% endif %}
+      <span class="chip">{{ icon_languages("w-3.5 h-3.5") }}{{ LANGUAGE_LABELS.get(result.language, result.language) }}</span>
+      <span class="chip">{{ icon_cpu("w-3.5 h-3.5") }}{{ job.model_name }}</span>
+      <span class="chip">{{ icon_circle_check("w-3.5 h-3.5") }}<span class="sr-only">{{ labels.VIEWER_COMPLETED_AT }}</span>{{ job.updated_at|relative_time }}</span>
+      {% if job.batch_title %}<span class="chip max-w-60"><span class="truncate">{{ job.batch_title }}</span></span>{% endif %}
+      {% if job.source_url %}
+      <a class="chip hover:text-base-content" href="{{ job.source_url }}" target="_blank" rel="noopener noreferrer">{{ icon_link("w-3.5 h-3.5") }}{{ labels.VIEWER_SOURCE_URL }}</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="v-actions{% if has_text %} has-text{% endif %}">
+    {# Without text there is nothing to download, copy or share; the empty
+       state below offers the media and a re-run instead. #}
+    {% if has_text %}
+    {% call menu("download-menu", icon_download("w-4 h-4") ~ labels.VIEWER_DOWNLOAD ~ icon_chevron_down("w-4 h-4"), "btn btn-primary", align="start") %}
+    <div role="group" aria-label="{{ labels.VIEWER_DOWNLOAD_FORMATS }}">
+      {%- set hinted = labels.VIEWER_FORMAT_HINTS|select("in", export_formats)|list %}
+      {% for fmt in hinted + export_formats|reject("in", hinted)|list %}
+      <a class="menu-item" href="/viewer/{{ job.id }}/export/{{ fmt }}" download>
+        {{ icon_file_text("w-4 h-4") }}<span class="font-medium">{{ fmt|upper }}</span><small>{{ labels.VIEWER_FORMAT_HINTS.get(fmt, '') }}</small>
+      </a>
+      {% endfor %}
+    </div>
+    {% if media_available %}
+    <div class="menu-sep"></div>
+    <a class="menu-item" href="/viewer/{{ job.id }}/media" download>
+      {{ icon_file_audio("w-4 h-4") }}<span class="font-medium">{{ media_label }}</span><small>{{ media_format }}</small>
+    </a>
+    {% endif %}
+    {% endcall %}
+
+    <button type="button" class="btn btn-outline gap-2" x-data="{ copied: false }"
+            @click="
+              const text = Array.from(document.querySelectorAll('.segment'))
+                .filter(s => s.style.display !== 'none')
+                .map(s => s.textContent.trim()).join('\n');
+              window.whisperCopy(text).then(() => { copied = true; setTimeout(() => copied = false, 2000) });
+            ">
+      <span class="contents" x-show="!copied">{{ icon_copy("w-4 h-4") }}{{ labels.VIEWER_COPY }}</span>
+      <span class="contents text-success" x-show="copied" x-cloak role="status">{{ icon_check("w-4 h-4") }}{{ labels.VIEWER_COPIED }}</span>
+    </button>
+
+    {% set share_label = (icon_link("w-4 h-4") ~ labels.VIEWER_SHARED) if job.share_token else (icon_share("w-4 h-4") ~ labels.VIEWER_SHARE) %}
+    {% call menu("share-menu", share_label, "btn btn-outline gap-2") %}
+    {% if job.share_token %}
+    <div class="popover-pad" x-data="{ confirming: false, copied: false }">
+      <div class="contents" x-show="!confirming">
+        <label for="share-url" class="text-xs text-muted">{{ labels.VIEWER_SHARE_URL }}</label>
+        <div class="field-copy">
+          {# The server does not know the public origin behind a proxy, so the
+             page prefixes its own origin; without JavaScript the path remains. #}
+          <input id="share-url" x-ref="url" class="input input-sm" readonly value="/shared/{{ job.share_token }}"
+                 x-init="$el.value = window.location.origin + $el.value" @focus="$el.select()">
+          <button type="button" class="btn btn-sm btn-outline gap-1"
+                  @click="window.whisperCopy($refs.url.value).then(() => { copied = true; setTimeout(() => copied = false, 2000) })">
+            <span class="contents" x-show="!copied">{{ icon_copy("w-4 h-4") }}{{ labels.VIEWER_SHARE_COPY }}</span>
+            <span class="contents text-success" x-show="copied" x-cloak role="status">{{ icon_check("w-4 h-4") }}{{ labels.VIEWER_COPIED }}</span>
+          </button>
+        </div>
+        <button type="button" class="link link-hover text-error text-sm self-start" @click="confirming = true; $nextTick(() => $refs.keep.focus())">{{ labels.VIEWER_SHARE_REVOKE }}</button>
+      </div>
+      <div class="contents" x-show="confirming" x-cloak role="alertdialog" aria-labelledby="unshare-title" aria-describedby="unshare-desc">
+        <p id="unshare-title" class="font-bold">{{ labels.VIEWER_SHARE_REVOKE_TITLE }}</p>
+        <p id="unshare-desc" class="text-muted">{{ labels.VIEWER_SHARE_REVOKE_DESC }}</p>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" class="btn btn-sm btn-ghost" x-ref="keep" @click="confirming = false">{{ labels.VIEWER_SHARE_KEEP }}</button>
+          <button type="button" class="btn btn-sm btn-error" hx-delete="/viewer/{{ job.id }}/share" hx-disabled-elt="this">{{ labels.VIEWER_SHARE_REVOKE }}</button>
+        </div>
+      </div>
+    </div>
+    {% else %}
+    <div class="popover-pad">
+      <p>{{ labels.VIEWER_SHARE_DESC }}</p>
+      <button type="button" class="btn btn-sm btn-primary gap-1 self-start" hx-post="/viewer/{{ job.id }}/share" hx-disabled-elt="this">{{ icon_link("w-4 h-4") }}{{ labels.VIEWER_SHARE_CREATE }}</button>
+    </div>
+    {% endif %}
+    {% endcall %}
+    {% endif %}
+
+    {% call menu("more-menu", icon_ellipsis("w-4 h-4"), "btn btn-ghost btn-square", aria_label=labels.VIEWER_MORE) %}
+    <button type="button" class="menu-item"
+            @click="open = false; {{ open_retranscribe(job) }}">
+      {{ icon_rotate_ccw("w-4 h-4") }}<span>{{ labels.VIEWER_RETRANSCRIBE }}</span><small>{{ labels.VIEWER_RETRANSCRIBE_HINT }}</small>
+    </button>
+    {% endcall %}
+  </div>
+</div>

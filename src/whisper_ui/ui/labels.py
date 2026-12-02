@@ -198,7 +198,6 @@ JOBS_BULK_EXPORT_HINT = "請選取至少一個已完成的任務"
 VIEWER_NOT_FOUND = "找不到該任務。"
 VIEWER_NOT_COMPLETED = "任務尚未完成。狀態：{status}"
 VIEWER_RESULT_NOT_FOUND = "找不到結果檔案。"
-VIEWER_TRANSCRIPT_TITLE = "轉錄結果：{name}"
 VIEWER_METADATA = "時長：{minutes}分{seconds}秒 | 段落：{segments} | 語言：{language}"
 VIEWER_NO_SEGMENTS = "轉錄結果中無段落資料。"
 VIEWER_SEARCH_PLACEHOLDER = "輸入關鍵字篩選..."
@@ -209,13 +208,26 @@ VIEWER_SEARCH_DISABLED = (
 VIEWER_EMPTY_STATE = "請從上方選擇一個已完成的任務來檢視轉錄結果。"
 VIEWER_COPY = "複製全文"
 VIEWER_COPIED = "已複製"
-VIEWER_EXPORT_TOOLTIPS: dict[str, str] = {
-    "srt": "SubRip 字幕格式",
-    "vtt": "WebVTT 字幕格式",
-    "txt": "純文字格式",
-    "json": "JSON 結構化資料",
-    "docx": "Word 文件格式",
+VIEWER_DOWNLOAD = "下載"
+VIEWER_DOWNLOAD_FORMATS = "下載格式"
+# What each export format is for, shown under its name in the download menu.
+VIEWER_FORMAT_HINTS: dict[str, str] = {
+    "srt": "字幕檔，影片剪輯軟體通用",
+    "vtt": "網頁影片字幕",
+    "txt": "純文字，含說話者",
+    "json": "含時間與說話者的結構化資料",
+    "docx": "Word 文件，方便整理紀錄",
 }
+VIEWER_MEDIA_VIDEO = "原始影片"
+VIEWER_MEDIA_AUDIO = "原始音訊"
+VIEWER_SPEAKER_COUNT = "{count} 位說話者"
+VIEWER_SEGMENT_COUNT = "{count} 段"
+VIEWER_COMPLETED_AT = "完成時間"
+VIEWER_MORE = "更多動作"
+VIEWER_RETRANSCRIBE = "以其他設定重新轉錄"
+VIEWER_RETRANSCRIBE_HINT = "保留這份，另外建立新版本"
+VIEWER_NO_SPEECH = "沒有辨識到語音"
+VIEWER_NO_SPEECH_HINT = "這段音訊可能是靜音或音樂，或語言設定與內容不符（目前：{language}）。"
 VIEWER_BACK_TO_JOBS = "返回任務列表"
 VIEWER_COPY_SEGMENT = "複製此段"
 VIEWER_SOURCE_URL = "來源影片"
@@ -231,10 +243,15 @@ VIEWER_PLAYER_UNAVAILABLE = "您的瀏覽器不支援播放此媒體格式。"
 VIEWER_SEEK_TO = "跳至此時間點"
 VIEWER_SHARE = "分享"
 VIEWER_SHARE_LINK_CREATED = "已產生分享連結"
-VIEWER_SHARE_COPY_LINK = "複製連結"
-VIEWER_SHARE_LINK_COPIED = "已複製"
+VIEWER_SHARED = "已分享"
+VIEWER_SHARE_DESC = "建立一個不需登入就能開啟的連結，對方可以閱讀逐字稿並播放音訊。"
+VIEWER_SHARE_CREATE = "建立分享連結"
+VIEWER_SHARE_URL = "任何拿到連結的人都能開啟"
+VIEWER_SHARE_COPY = "複製"
 VIEWER_SHARE_REVOKE = "取消分享"
-VIEWER_SHARE_REVOKE_CONFIRM = "確定要取消分享嗎？已分享的連結將失效。"
+VIEWER_SHARE_REVOKE_TITLE = "取消分享？"
+VIEWER_SHARE_REVOKE_DESC = "這個連結會永久失效。之後再分享，會產生新的連結。"
+VIEWER_SHARE_KEEP = "保留連結"
 VIEWER_SHARED_TITLE = "共享逐字稿：{name}"
 VIEWER_SHARED_BADGE = "共享逐字稿"
 

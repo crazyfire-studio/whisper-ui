@@ -8,6 +8,7 @@ import pytest
 from tests.conftest import authed_test_client, flash_messages
 from tests.helpers.store import list_jobs, save_upload
 from whisper_ui.core.constants import MAX_BATCH_SIZE, MULTIPART_HEADROOM_BYTES
+from whisper_ui.core.languages import LANGUAGE_LABELS
 from whisper_ui.core.models import Job, JobStatus, Segment, TranscriptResult
 from whisper_ui.ui import labels as ui_labels
 from whisper_ui.web.app import create_app
@@ -65,6 +66,14 @@ def _create_completed_job(db, filestore) -> Job:
     job = Job(filename="test.mp3", status=JobStatus.COMPLETED, language="zh")
     result_path = filestore.save_result(job.id, result)
     job.result_path = str(result_path)
+    db.insert_job(job)
+    return job
+
+
+def _create_transcript(db, filestore, segments: list[Segment], **job_fields) -> Job:
+    result = TranscriptResult(segments=segments, language="zh", duration=segments[-1].end if segments else 60.0)
+    job = Job(filename="talk.mp3", status=JobStatus.COMPLETED, language="zh", **job_fields)
+    job.result_path = str(filestore.save_result(job.id, result))
     db.insert_job(job)
     return job
 
@@ -1229,7 +1238,7 @@ class TestViewerRoutes:
 
         resp = client.get(f"/viewer/{job.id}")
         assert resp.status_code == 200
-        assert "下載影片" not in resp.text
+        assert f"/viewer/{job.id}/media" not in resp.text
 
     def test_viewer_renders_segment_text_server_side(self, client, db, filestore):
         """Regression: transcript text must render as server-side element content,
@@ -1338,7 +1347,7 @@ class TestViewerRoutes:
 
         resp = client.get(f"/viewer/{job.id}")
         assert resp.status_code == 200
-        assert "下載影片" not in resp.text
+        assert f"/viewer/{job.id}/media" not in resp.text
 
     def test_viewer_shows_download_media_when_source_media_present(self, client, db, filestore):
         """Positive control: if the media file is still on disk, the button
@@ -1362,7 +1371,75 @@ class TestViewerRoutes:
 
         resp = client.get(f"/viewer/{job.id}")
         assert resp.status_code == 200
-        assert "下載影片" in resp.text
+        assert f'href="/viewer/{job.id}/media"' in resp.text
+        assert ui_labels.VIEWER_MEDIA_VIDEO in resp.text
+
+    def test_viewer_header_lists_the_transcripts_facts(self, client, db, filestore):
+        segments = [
+            Segment(start=0.0, end=1.0, text="a", speaker="SPEAKER_00"),
+            Segment(start=1.0, end=2.0, text="b", speaker="SPEAKER_01"),
+            Segment(start=2.0, end=3.0, text="c", speaker="SPEAKER_00"),
+        ]
+        job = _create_transcript(db, filestore, segments, model_name="large-v3")
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert '<h1 class="v-title">talk.mp3</h1>' in resp.text
+        assert ui_labels.VIEWER_SPEAKER_COUNT.format(count=2) in resp.text
+        assert ui_labels.VIEWER_SEGMENT_COUNT.format(count=3) in resp.text
+        assert LANGUAGE_LABELS["zh"] in resp.text
+        assert "large-v3" in resp.text
+
+    def test_viewer_download_menu_lists_formats_with_their_use_in_that_order(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        positions = [resp.text.index(f'href="/viewer/{job.id}/export/{fmt}"') for fmt in ui_labels.VIEWER_FORMAT_HINTS]
+        assert positions == sorted(positions)
+        for hint in ui_labels.VIEWER_FORMAT_HINTS.values():
+            assert hint in resp.text
+
+    def test_viewer_without_speech_offers_a_rerun_instead_of_downloads(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert ui_labels.VIEWER_NO_SPEECH in resp.text
+        assert 'aria-controls="download-menu"' not in resp.text
+        assert 'aria-controls="share-menu"' not in resp.text
+        assert "open-retranscribe" in resp.text
+        assert 'x-data="retranscribeDialog()"' in resp.text
+
+    def test_viewer_share_popover_offers_to_create_a_link(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert f'hx-post="/viewer/{job.id}/share"' in resp.text
+        assert ui_labels.VIEWER_SHARE_CREATE in resp.text
+
+    def test_viewer_share_popover_asks_before_revoking_the_link(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+        db.set_share_token(job.id, "test-share-token-not-real")
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert 'value="/shared/test-share-token-not-real"' in resp.text
+        assert ui_labels.VIEWER_SHARE_REVOKE_TITLE in resp.text
+        assert f'hx-delete="/viewer/{job.id}/share"' in resp.text
+        assert "hx-confirm" not in resp.text
+
+    def test_viewer_more_menu_opens_the_retranscribe_dialog(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")], model_name="large-v3")
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert 'aria-controls="more-menu"' in resp.text
+        assert ui_labels.VIEWER_RETRANSCRIBE in resp.text
+        assert f"jobId: '{job.id}'" in resp.text
+        assert 'x-data="retranscribeDialog()"' in resp.text
+        assert '<option value="large-v3">' in resp.text
 
     def test_export_srt(self, client, db, filestore):
         job = _create_completed_job(db, filestore)

@@ -1,0 +1,19 @@
+{# Macro-only file: a button that opens a popover below it.
+
+   The popover closes on Escape (focus returns to the button), on a click
+   outside, and when focus leaves it. Below md it spans the nearest positioned
+   row instead of hanging off its button, so it never runs off a phone screen.
+   `label` is the button's content; pass `aria_label` when it is icon-only. #}
+{% macro menu(id, label, trigger_class="btn", align="end", aria_label="") -%}
+<div class="menu-wrap" x-data="{ open: false }"
+     @keydown.escape="if (open) { open = false; $refs.trigger.focus() }"
+     @click.outside="open = false"
+     @focusout="if ($event.relatedTarget && !$el.contains($event.relatedTarget)) open = false">
+  <button type="button" x-ref="trigger" class="{{ trigger_class }}" aria-controls="{{ id }}"
+          aria-expanded="false" :aria-expanded="open.toString()" @click="open = !open"
+          {%- if aria_label %} aria-label="{{ aria_label }}" title="{{ aria_label }}"{% endif %}>{{ label }}</button>
+  <div id="{{ id }}" class="popover{% if align == 'start' %} is-start{% endif %}" x-show="open" x-cloak x-transition.opacity>
+    {{ caller() }}
+  </div>
+</div>
+{%- endmacro %}

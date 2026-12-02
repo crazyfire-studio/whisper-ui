@@ -12,7 +12,15 @@ from whisper_ui.core.models import JobStatus
 from whisper_ui.export.factory import get_exporter
 from whisper_ui.ui import labels as ui_labels
 from whisper_ui.web.auth import owner_filter
-from whisper_ui.web.deps import CurrentUserDep, DbDep, FileStoreDep, make_content_disposition, templates
+from whisper_ui.web.composer import retranscribe_context
+from whisper_ui.web.deps import (
+    CurrentUserDep,
+    DbDep,
+    FileStoreDep,
+    SettingsDep,
+    make_content_disposition,
+    templates,
+)
 from whisper_ui.web.flash import set_flash
 from whisper_ui.web.validation import validate_hex_id
 
@@ -63,7 +71,9 @@ async def viewer_redirect():
 
 
 @router.get("/viewer/{job_id}", response_class=HTMLResponse)
-async def viewer_page(request: Request, db: DbDep, filestore: FileStoreDep, user: CurrentUserDep, job_id: str):
+async def viewer_page(
+    request: Request, db: DbDep, filestore: FileStoreDep, settings: SettingsDep, user: CurrentUserDep, job_id: str
+):
     validate_hex_id(job_id, "job_id")
 
     job = None
@@ -105,6 +115,8 @@ async def viewer_page(request: Request, db: DbDep, filestore: FileStoreDep, user
             "search_disabled": search_disabled,
             "media_available": media_available,
             "media_is_video": media_is_video,
+            "media_format": media_path.suffix.lstrip(".").upper() if media_available else "",
+            **retranscribe_context(settings),
         },
     )
 
