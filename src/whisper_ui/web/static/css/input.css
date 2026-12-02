@@ -382,6 +382,9 @@ a.chip:hover {
 .menu-item {
   @apply grid min-h-11 w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 rounded-field px-3 py-2 text-left text-sm hover:bg-base-200 focus-visible:bg-base-200;
 }
+.menu-item:disabled {
+  @apply cursor-not-allowed text-muted hover:bg-transparent;
+}
 .menu-item small {
   @apply col-start-2 text-xs text-muted;
 }

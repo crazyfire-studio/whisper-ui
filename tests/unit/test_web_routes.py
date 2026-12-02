@@ -78,6 +78,11 @@ def _create_transcript(db, filestore, segments: list[Segment], **job_fields) -> 
     return job
 
 
+def _give_media(filestore, job: Job) -> None:
+    """Put the job's audio on disk where the viewer and re-transcribe look for it."""
+    filestore.prepare_upload_path(job.id, "audio.m4a").write_bytes(b"fake audio")
+
+
 def _create_failed_job(db, *, source_url: str | None = None) -> Job:
     job = Job(filename="fail.mp3", status=JobStatus.FAILED, error="test error", source_url=source_url)
     db.insert_job(job)
@@ -262,6 +267,17 @@ class TestDashboardRoutes:
             < html.index(f'id="dashboard-active-{downloading.id}"')
         )
 
+    def test_active_section_counts_every_running_job_beyond_the_ones_it_shows(self, client, db):
+        for i in range(7):
+            db.insert_job(Job(filename=f"run-{i}.m4a", status=JobStatus.PROCESSING))
+
+        html = client.get("/dashboard/active").text
+
+        assert ui_labels.HOME_ACTIVE_COUNT.format(count=7) in html
+        assert html.count('id="dashboard-active-') == 5
+        assert ui_labels.HOME_PROCESSING_MORE.format(count=2) in html
+        assert 'href="/jobs?status=processing"' in html
+
     def test_active_section_lists_the_oldest_queued_jobs_first(self, client, db):
         for name, created in [("third", "2026-12-02T03"), ("first", "2026-12-02T01"), ("second", "2026-12-02T02")]:
             job = Job(filename=name, status=JobStatus.QUEUED)
@@ -353,6 +369,27 @@ class TestDashboardRoutes:
         figures = re.findall(r'<span class="home-strip-figure">(\d+)</span>', html)
         assert figures == ["2", "0", "1"]
 
+    def test_home_summary_follows_a_retry_through_the_active_fragment(self, client, db):
+        """The strip updates out of band with the in-progress section, which a
+        retry's refreshJobList refetches, so it never keeps the old failure."""
+        job = Job(filename="broken.mp3", status=JobStatus.FAILED, error="test error")
+        db.insert_job(job)
+        with patch("whisper_ui.web.routes.jobs.enqueue_pipeline"):
+            client.post(f"/jobs/{job.id}/retry")
+
+        html = client.get("/dashboard/active").text
+
+        strip = re.search(r'<div id="home-strip"[^>]*>.*</section>\s*</div>', html, re.S).group(0)
+        assert 'hx-swap-oob="true"' in strip
+        assert re.findall(r'<span class="home-strip-figure">(\d+)</span>', strip) == ["1", "0", "0"]
+
+    def test_home_page_renders_the_summary_strip_in_place(self, client, db):
+        db.insert_job(Job(filename="a.mp3", status=JobStatus.COMPLETED))
+
+        html = client.get("/").text
+
+        assert '<div id="home-strip" class="contents">' in html
+
     def test_dashboard_active_created_at_is_valid_alpine(self, client, db):
         """Regression: |tojson wrapped the ISO timestamp in literal double
         quotes, terminating the double-quoted x-data attribute early. The
@@ -396,6 +433,26 @@ class TestUploadRoutes:
         folder_input = re.search(r'<input type="file" id="upload-folder"[^>]*>', html, re.S).group(0)
         assert "webkitdirectory" in folder_input
         assert "name=" not in folder_input
+
+    def test_home_form_uploads_files_without_javascript(self, client):
+        """Without JavaScript the :action binding never runs, and / only answers GET."""
+        html = client.get("/").text
+
+        form = re.search(r'<form method="post"[^>]*x-data="uploadForm\(\)"[^>]*>', html, re.S).group(0)
+        assert 'action="/upload"' in form
+        assert 'enctype="multipart/form-data"' in form
+
+    def test_upload_page_file_pickers_are_reachable_by_keyboard(self, client):
+        """WCAG 2.1.1: each picker's input sits inside its label and stays focusable;
+        display:none (class "hidden") would take it out of the tab order."""
+        html = client.get("/upload").text
+
+        for input_id in ("upload-files", "upload-folder"):
+            picker = re.search(rf'<label class="btn[^"]*">(?:(?!</label>).)*id="{input_id}"[^>]*>', html, re.S)
+            assert picker, input_id
+            field = re.search(rf'<input type="file" id="{input_id}"[^>]*>', html, re.S).group(0)
+            assert 'class="sr-only"' in field
+            assert 'class="hidden"' not in field
 
     def test_upload_page_states_the_limits_before_upload(self, client, settings):
         html = client.get("/upload").text
@@ -447,8 +504,8 @@ class TestJobsRoutes:
         assert "任務列表" in resp.text
 
     def test_jobs_page_has_idempotent_store_and_reapplying_search(self, client):
-        # The shared interactions partial must register the bulk store even on
-        # a boosted nav, and the search must re-apply after list swaps. These
+        # The shared interactions partial must register the bulk store even
+        # after Alpine has started, and the search must re-apply after list swaps. These
         # fixes live in the shared partial, so /jobs benefits too.
         resp = client.get("/jobs")
         assert "if (window.Alpine) registerJobSelectionStore()" in resp.text
@@ -464,7 +521,7 @@ class TestJobsRoutes:
 
     def test_jobs_page_htmx_request_does_not_consume_flash(self, client):
         # Queue a flash via an upload, then fetch /jobs as an htmx request:
-        # partial/boosted fetches must not pop a pending flash.
+        # partial fetches must not pop a pending flash.
         with patch("whisper_ui.web.routes.upload.enqueue_pipeline"):
             client.post(
                 "/upload",
@@ -606,8 +663,23 @@ class TestJobsRoutes:
         assert resp.status_code == 200
         assert f'id="job-{job.id}"' in resp.text
 
-    def test_jobs_page_shows_re_transcribe_for_completed_job(self, client, db, filestore):
+    def test_retranscribe_dialog_takes_the_speaker_limit_from_the_server(self, client, db, filestore):
         _create_completed_job(db, filestore)
+
+        html = client.get("/jobs").text
+
+        assert f'x-model.number="numSpeakers" min="0" max="{MAX_NUM_SPEAKERS}"' in html
+
+    def test_jobs_page_hides_re_transcribe_for_an_upload_without_its_audio(self, client, db, filestore):
+        _create_completed_job(db, filestore)
+
+        resp = client.get("/jobs")
+
+        assert "$dispatch('open-retranscribe'" not in resp.text
+
+    def test_jobs_page_shows_re_transcribe_for_completed_job(self, client, db, filestore):
+        job = _create_completed_job(db, filestore)
+        _give_media(filestore, job)
         resp = client.get("/jobs")
         assert resp.status_code == 200
         assert "open-retranscribe" in resp.text
@@ -1320,6 +1392,17 @@ class TestViewerRoutes:
         assert "鍵盤捷徑" in resp.text
         assert "聚焦搜尋" in resp.text
 
+    def test_viewer_shortcuts_leave_form_controls_and_open_dialogs_alone(self, client, db, filestore):
+        """Arrow keys on the re-transcribe dialog's selects must move the select,
+        not jump through the transcript."""
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        field_line = next(line for line in resp.text.splitlines() if "const inField" in line)
+        assert "'SELECT'" in field_line
+        assert "dialog[open]" in field_line
+
     def test_viewer_copy_shortcut_ignores_modifier_combos(self, client, db, filestore):
         """Pressing Ctrl+C / Cmd+C to copy selected transcript text must not
         trigger copyActive() and overwrite the user's clipboard selection."""
@@ -1397,6 +1480,19 @@ class TestViewerRoutes:
         assert resp.text.count('class="player-turn speaker-') == 2
         assert ui_labels.VIEWER_MEDIA_GONE not in resp.text
 
+    def test_viewer_timeline_reports_the_players_duration_to_screen_readers(self, client, db, filestore):
+        """The media's metadata can correct the duration, so the total and the
+        slider's range follow the player and the position stays within it."""
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=7.6, text="a")])
+        _give_media(filestore, job)
+
+        html = client.get(f"/viewer/{job.id}").text
+
+        assert 'aria-valuemax="8"' in html
+        assert ':aria-valuemax="Math.round(duration)"' in html
+        assert ':aria-valuenow="Math.min(Math.round(t), Math.round(duration))"' in html
+        assert '+ formatTime(duration)">' in html
+
     def test_viewer_without_media_keeps_the_timeline_to_jump_through_the_text(self, client, db, filestore):
         job = _create_transcript(db, filestore, [Segment(start=0.0, end=4.0, text="a")])
 
@@ -1452,6 +1548,7 @@ class TestViewerRoutes:
 
     def test_viewer_without_speech_offers_a_rerun_instead_of_downloads(self, client, db, filestore):
         job = _create_transcript(db, filestore, [])
+        _give_media(filestore, job)
 
         resp = client.get(f"/viewer/{job.id}")
 
@@ -1482,6 +1579,7 @@ class TestViewerRoutes:
 
     def test_viewer_more_menu_opens_the_retranscribe_dialog(self, client, db, filestore):
         job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")], model_name="large-v3")
+        _give_media(filestore, job)
 
         resp = client.get(f"/viewer/{job.id}")
 
@@ -1490,6 +1588,34 @@ class TestViewerRoutes:
         assert f"jobId: '{job.id}'" in resp.text
         assert 'x-data="retranscribeDialog()"' in resp.text
         assert '<option value="large-v3">' in resp.text
+
+    def test_viewer_says_why_an_upload_without_its_audio_cannot_be_rerun(self, client, db, filestore):
+        """The server refuses a re-run once retention removed an upload's audio
+        (409), so the page says so instead of opening the dialog."""
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert ui_labels.VIEWER_RETRANSCRIBE_SOURCE_GONE in resp.text
+        assert f"jobId: '{job.id}'" not in resp.text
+
+    def test_viewer_without_speech_or_audio_says_why_there_is_no_rerun(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert ui_labels.VIEWER_RETRANSCRIBE_SOURCE_GONE in resp.text
+        assert "$dispatch('open-retranscribe'" not in resp.text
+
+    def test_viewer_reruns_a_url_job_even_without_its_media(self, client, db, filestore):
+        job = _create_transcript(
+            db, filestore, [Segment(start=0.0, end=1.0, text="a")], source_url="https://youtu.be/dQw4w9WgXcQ"
+        )
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert f"jobId: '{job.id}'" in resp.text
+        assert ui_labels.VIEWER_RETRANSCRIBE_SOURCE_GONE not in resp.text
 
     def test_export_srt(self, client, db, filestore):
         job = _create_completed_job(db, filestore)
@@ -2062,6 +2188,18 @@ class TestUploadRequestSizeLimit:
         assert re.search(r'name="llm_correction_enabled"[^>]*\sdisabled', html)
         assert ui_labels.UPLOAD_DIARIZATION_UNAVAILABLE in html
         assert ui_labels.UPLOAD_LLM_CORRECTION_UNAVAILABLE in html
+
+    def test_upload_page_ties_each_unavailable_reason_to_its_setting(self, client, app):
+        app.state.settings = app.state.settings.model_copy(update={"hf_token": "", "ollama_base_url": ""})
+
+        html = client.get("/upload").text
+
+        for field, reason_id in (
+            ("enable_diarization", "diarization-unavailable"),
+            ("llm_correction_enabled", "llm-correction-unavailable"),
+        ):
+            assert re.search(rf'name="{field}"[^>]*aria-describedby="{reason_id}"', html)
+            assert f'id="{reason_id}"' in html
 
     def test_speaker_count_offers_auto_and_every_allowed_count(self, client):
         html = client.get("/upload").text
