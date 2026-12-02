@@ -284,11 +284,11 @@ def test_upload_to_export_golden_path(
             follow_redirects=False,
         )
     assert resp.status_code == 303, resp.text
-    assert resp.headers["location"] == "/jobs"
+    assert resp.headers["location"] == "/"
     # The success toast is delivered as a server-side session flash, shown
     # once on the next full-page load rather than via query params. Verifying
     # it here exercises the flash round-trip through the real SessionMiddleware.
-    page = integration_client.get("/jobs")
+    page = integration_client.get("/")
     assert flash_messages(page.text) == [ui_labels.TOAST_UPLOAD_SUCCESS.replace("{count}", "1")]
 
     jobs = list_jobs(db)
