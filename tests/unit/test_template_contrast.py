@@ -4,6 +4,10 @@
 2.4-4.3:1, below WCAG 2.2 AA. ``text-muted`` carries a theme color that meets
 4.5:1, so templates must not dim text with opacity. Decorative ``opacity-30``
 icons and ``opacity-0``/``opacity-100`` reveal toggles stay allowed.
+
+The check is a rule over every template line, not an analysis of what each
+match styles: telling text from decoration would need a renderer, and no
+template has a legitimate use for these classes.
 """
 
 from __future__ import annotations
@@ -25,4 +29,7 @@ def test_template_does_not_dim_text_with_opacity(template: Path) -> None:
         if _DIMMING_OPACITY.search(line)
     ]
 
-    assert not offenders, "use text-muted instead of opacity for secondary text:\n" + "\n".join(offenders)
+    assert not offenders, (
+        "opacity-40 to opacity-80 is not used anywhere in the templates, comments included: "
+        "use text-muted for secondary text, and opacity-30 or a color token for decoration:\n" + "\n".join(offenders)
+    )

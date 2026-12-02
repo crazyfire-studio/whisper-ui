@@ -1,14 +1,16 @@
 {% from "_icons.html" import icon_chevron_down, icon_chevron_up, icon_search %}
 {# Search controls for the transcript lines; the page's component mixes in
    transcriptSearch() from static/transcript.js. Matches are highlighted in
-   place; Enter, Shift+Enter and the arrows step through them. #}
+   place; Enter, Shift+Enter and the arrows step through them. An Enter that
+   confirms an input method's candidate (isComposing, or keyCode 229 where a
+   browser reports it after composition ends) is left to the input method. #}
 <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2" role="search">
   <div class="relative min-w-44 max-w-sm flex-1">
     <label for="transcript-search" class="sr-only">{{ labels.VIEWER_SEARCH_PLACEHOLDER }}</label>
     <input id="transcript-search" type="search" class="input input-sm w-full pl-9" autocomplete="off"
            placeholder="{{ labels.VIEWER_SEARCH_PLACEHOLDER }}"
            x-model="query" @input.debounce.150ms="onInput()" @search="if (!query) clearSearch()"
-           @keydown.enter.prevent="onEnter($event.shiftKey)">
+           @keydown.enter="if (!$event.isComposing && $event.keyCode !== 229) { $event.preventDefault(); onEnter($event.shiftKey) }">
     {#- After the input, so its background does not cover the icon. #}
     <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted">{{ icon_search("w-4 h-4") }}</span>
   </div>

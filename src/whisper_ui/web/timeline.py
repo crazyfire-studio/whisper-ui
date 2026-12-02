@@ -37,14 +37,16 @@ def timeline_turns(segments: Sequence[Segment], speaker_colors: dict[str, str], 
     """
     if duration <= 0:
         return []
+    # Turns merge by speaker, not by color: speakers past the palette share
+    # one color but are still different people.
     spans: list[list] = []
     for seg in segments:
-        color = speaker_colors.get(seg.speaker, "") if seg.speaker else ""
         last = spans[-1] if spans else None
-        if last is not None and last[2] == color and seg.start - last[1] < TURN_MERGE_GAP_SECONDS:
+        if last is not None and last[3] == seg.speaker and seg.start - last[1] < TURN_MERGE_GAP_SECONDS:
             last[1] = max(last[1], seg.end)
         else:
-            spans.append([seg.start, seg.end, color])
+            color = speaker_colors.get(seg.speaker, "") if seg.speaker else ""
+            spans.append([seg.start, seg.end, color, seg.speaker])
     scale = 100 / duration
     return [
         TimelineTurn(
@@ -52,7 +54,7 @@ def timeline_turns(segments: Sequence[Segment], speaker_colors: dict[str, str], 
             width=round(max(min(end, duration) - max(start, 0.0), 0.0) * scale, 3),
             color_class=color,
         )
-        for start, end, color in spans
+        for start, end, color, _speaker in spans
     ]
 
 

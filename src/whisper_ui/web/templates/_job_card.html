@@ -72,8 +72,10 @@
     </div>
     {# Re-transcribe is hidden on the admin view (admin_view): oversight does
        not re-run other users' jobs, and it avoids pulling the re-transcribe
-       modal dependency into the admin page. #}
-    {% if not admin_view %}
+       modal dependency into the admin page. It is also hidden for an upload
+       whose audio retention removed, which the server would refuse; the
+       transcript page says why. #}
+    {% if not admin_view and (job.source_url or media_available_map.get(job.id)) %}
     <button class="btn btn-ghost btn-xs"
             @click="{{ open_retranscribe(job) }}">{{ labels.JOBS_RE_TRANSCRIBE }}</button>
     {% endif %}

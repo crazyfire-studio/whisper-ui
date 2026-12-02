@@ -48,13 +48,13 @@
         this.matches.forEach(function (i) { lines[i].textEl.textContent = lines[i].raw; });
         var q = this.query.trim(), lower = q.toLowerCase(), found = [];
         if (q) {
+          // Read every line first, then write the highlights: reading layout
+          // (offsetParent) after each write would force a reflow per match.
           lines.forEach(function (line, i) {
             // Lines a speaker filter hides are left out.
-            if (line.lower.indexOf(lower) >= 0 && line.el.offsetParent !== null) {
-              found.push(i);
-              line.textEl.innerHTML = window.whisperHighlight(line.raw, q);
-            }
+            if (line.lower.indexOf(lower) >= 0 && line.el.offsetParent !== null) found.push(i);
           });
+          found.forEach(function (i) { lines[i].textEl.innerHTML = window.whisperHighlight(lines[i].raw, q); });
         }
         this.applied = q;
         this.matches = found;

@@ -133,3 +133,13 @@ def test_transcript_search_highlights_and_steps_through_matches(page: Page) -> N
     assert result["current"] == "9"
     assert result["escaped"].endswith("beta</mark> &lt;b&gt;")
     assert result["cleared"] == 0
+
+
+def test_a_file_picker_is_focusable_and_shows_its_focus_on_the_label(page: Page) -> None:
+    page.goto(_HARNESS.resolve().as_uri())
+    for _ in range(30):
+        page.keyboard.press("Tab")
+        if page.evaluate("document.activeElement.id") == "picker-input":
+            break
+    assert page.evaluate("document.activeElement.id") == "picker-input"
+    assert page.locator("#picker").evaluate("el => getComputedStyle(el).outlineStyle") != "none"

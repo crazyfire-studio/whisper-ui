@@ -373,7 +373,7 @@ def test_admin_bulk_delete_operates_across_owners(app, db, test_admin, test_user
 # The following three assert the *markup* that drives JS-only fixes (the runtime
 # behaviour needs a browser); they guard against the wiring regressing.
 def test_admin_jobs_registers_bulk_store_idempotently(app, test_admin):
-    """The store must register on a boosted nav too, not only at alpine:init."""
+    """The store must register when the script runs after Alpine started, not only at alpine:init."""
     client = authed_test_client(app, test_admin)
 
     resp = client.get("/admin/jobs")
