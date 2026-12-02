@@ -22,6 +22,10 @@
     // refreshes without them.
     var hidden = [];
     var pending = null;
+    // What is holding the clock: the pointer over the snackbar, focus inside
+    // it. Each is released on its own, and the clock runs only with none.
+    var holds = {};
+    var held = function () { return Object.keys(holds).length > 0; };
     Alpine.store('undoDelete', {
       // What the snackbar shows: { id, message, paused }.
       current: null,
@@ -44,6 +48,7 @@
         hide(hidden);
         this.current = { id: ++this._n, message: options.message, paused: false };
         this._start();
+        if (held()) this._halt();
       },
       isPending: function (key) {
         return !!(this.current && pending && pending.keys.indexOf(key) >= 0);
@@ -57,16 +62,23 @@
         pending = null;
         this.current = null;
       },
-      pause: function () {
+      // `reason` names the hold ('hover', 'focus'); the clock resumes only
+      // when every hold is released.
+      pause: function (reason) {
+        holds[reason] = true;
+        this._halt();
+      },
+      resume: function (reason) {
+        delete holds[reason];
+        if (held() || !pending || !this.current || !this.current.paused) return;
+        this.current.paused = false;
+        this._start();
+      },
+      _halt: function () {
         if (!pending || !this.current || this.current.paused) return;
         clearTimeout(pending.timer);
         pending.remaining -= Date.now() - pending.started;
         this.current.paused = true;
-      },
-      resume: function () {
-        if (!pending || !this.current || !this.current.paused) return;
-        this.current.paused = false;
-        this._start();
       },
       _start: function () {
         var self = this;

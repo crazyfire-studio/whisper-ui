@@ -82,11 +82,11 @@ def test_a_failed_delete_brings_the_item_back(harness: Page) -> None:
 def test_pausing_stops_the_clock_until_resumed(harness: Page) -> None:
     harness.evaluate(_SCHEDULE)
     harness.clock.run_for(4_000)
-    harness.evaluate("Alpine.store('undoDelete').pause()")
+    harness.evaluate("Alpine.store('undoDelete').pause('hover')")
     harness.clock.run_for(20_000)
     assert harness.evaluate("window.commits") == []
 
-    harness.evaluate("Alpine.store('undoDelete').resume()")
+    harness.evaluate("Alpine.store('undoDelete').resume('hover')")
     harness.clock.run_for(4_100)
     assert harness.evaluate("window.commits") == [False]
 
@@ -145,3 +145,18 @@ async () => {
 
 def test_send_delete_waits_for_the_list_refresh_it_asked_for(harness: Page) -> None:
     assert harness.evaluate(_SEND) == [False, False, True]
+
+
+def test_the_clock_waits_until_both_hover_and_focus_have_left(harness: Page) -> None:
+    """The pointer leaving must not restart the clock while the undo button
+    still has keyboard focus."""
+    harness.evaluate(_SCHEDULE)
+    harness.evaluate("Alpine.store('undoDelete').pause('hover')")
+    harness.evaluate("Alpine.store('undoDelete').pause('focus')")
+    harness.evaluate("Alpine.store('undoDelete').resume('hover')")
+    harness.clock.run_for(20_000)
+    assert harness.evaluate("window.commits") == []
+
+    harness.evaluate("Alpine.store('undoDelete').resume('focus')")
+    harness.clock.run_for(8_100)
+    assert harness.evaluate("window.commits") == [False]
