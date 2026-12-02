@@ -91,13 +91,14 @@
     {% endif %}
 
     {% if job.status.value in ('completed', 'failed') %}
-    <button class="btn btn-ghost btn-xs text-error"
-            @click="$dispatch('open-confirm', {
-              title: '{{ labels.JOBS_DELETE }}',
-              message: '{{ labels.JOBS_DELETE_CONFIRM }}',
-              confirmText: '{{ labels.JOBS_DELETE_CONFIRM_BUTTON }}',
-              url: '/jobs/{{ job.id }}',
-              method: 'DELETE'
+    {# Undoable instead of confirmed (static/undo-delete.js); the name rides
+       in a data attribute so quotes in it cannot break the expression. #}
+    <button class="btn btn-ghost btn-xs text-error" data-name="{{ job.filename }}"
+            @click="$store.undoDelete.schedule({
+              keys: ['{{ job.id }}'],
+              message: '{{ labels.UNDO_DELETED_ONE }}'.replace('{name}', () => $el.dataset.name),
+              hide: ['#job-{{ job.id }}'],
+              commit: (keepalive) => sendDelete('/jobs/{{ job.id }}', { method: 'DELETE' }, keepalive)
             })">{{ labels.JOBS_DELETE }}</button>
     {% endif %}
   </div>

@@ -10,7 +10,7 @@ from fastapi.templating import Jinja2Templates
 from redis import Redis
 
 from whisper_ui.core.config import Settings
-from whisper_ui.core.constants import MAX_BATCH_SIZE, TIMESTAMP_DISPLAY_LENGTH
+from whisper_ui.core.constants import MAX_BATCH_SIZE, TIMESTAMP_DISPLAY_LENGTH, UNDO_DELETE_SECONDS
 from whisper_ui.storage.database import JobDatabase
 from whisper_ui.storage.filestore import FileStore
 from whisper_ui.web.flash import consume_flash
@@ -84,6 +84,7 @@ templates.env.filters["format_time"] = _format_time
 templates.env.filters["relative_time"] = _format_relative_time
 templates.env.globals["TIMESTAMP_DISPLAY_LENGTH"] = TIMESTAMP_DISPLAY_LENGTH
 templates.env.globals["MAX_BATCH_SIZE"] = MAX_BATCH_SIZE
+templates.env.globals["UNDO_DELETE_SECONDS"] = UNDO_DELETE_SECONDS
 # base.html consumes queued flash messages on full-page renders (see flash.py).
 templates.env.globals["consume_flash"] = consume_flash
 

@@ -1,0 +1,26 @@
+<!doctype html>
+<!--
+  Harness for static/undo-delete.js in tests/visual/test_undo_delete.py.
+  A minimal stand-in for Alpine's store registry lets the script run without
+  Alpine; the test drives the store and the clock directly.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <script>
+      window.Alpine = {
+        stores: {},
+        store(name, value) {
+          if (value === undefined) return this.stores[name];
+          this.stores[name] = value;
+        },
+      };
+    </script>
+    <script src="../../src/whisper_ui/web/static/undo-delete.js"></script>
+  </head>
+  <body>
+    <div id="undo-snackbar" data-seconds="8" data-failed="failed"></div>
+    <div id="job-a">a</div>
+    <div id="job-b">b</div>
+  </body>
+</html>

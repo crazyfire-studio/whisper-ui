@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon_arrow_left, icon_circle_alert, icon_cpu, icon_download, icon_file_x, icon_languages, icon_rotate_ccw, icon_volume_x %}
+{% from "_icons.html" import icon_arrow_left, icon_circle_alert, icon_cpu, icon_download, icon_file_x, icon_languages, icon_rotate_ccw, icon_trash, icon_volume_x %}
 {% from "_alert.html" import alert %}
 {% from "_retranscribe_event.html" import open_retranscribe %}
 {% from "_speaker_marks.html" import speaker_mark_defs %}
@@ -50,6 +50,14 @@
 {# Transcript display #}
 {% if result %}
 {{ speaker_mark_defs() }}
+<section class="card bg-base-100 border border-line" x-data x-show="$store.undoDelete.isPending('{{ job.id }}')" x-cloak>
+  <div class="empty-state">
+    <span class="empty-state-icon">{{ icon_trash("w-6 h-6") }}</span>
+    <h1 class="text-lg font-bold">{{ labels.VIEWER_DELETED }}</h1>
+    <a href="/jobs" class="btn btn-outline">{{ labels.VIEWER_ALL_TRANSCRIPTS }}</a>
+  </div>
+</section>
+<div id="viewer-body">
 {# Hidden speakers' classes go on this wrapper, which holds both the timeline and the lines. #}
 <div class="flex flex-col gap-4" x-data :class="$store.viewer.hidden.map(key => 'hide-' + key)">
 {% include "_viewer_head.html" %}
@@ -135,6 +143,8 @@
   </div>
 </section>
 {% endif %}
+
+</div>
 
 </div>
 

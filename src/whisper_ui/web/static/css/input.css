@@ -496,6 +496,25 @@ a.chip:hover {
   opacity: 0.2;
 }
 
+/* Undo snackbar (_undo_snackbar.html): bottom centre, above the phone nav. */
+.undo-snackbar {
+  @apply pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4 max-md:bottom-20;
+}
+.undo-snackbar-box {
+  @apply pointer-events-auto relative flex max-w-md min-w-0 items-center gap-3 overflow-hidden rounded-box bg-base-content py-2 pr-2 pl-4 text-sm text-base-100 shadow-lg;
+}
+.undo-snackbar-bar {
+  @apply absolute inset-x-0 bottom-0 h-1 origin-left bg-primary;
+  animation: undo-countdown linear forwards;
+}
+.undo-snackbar-bar.is-paused {
+  animation-play-state: paused;
+}
+@keyframes undo-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
 /* Speaker colors for viewer. Values live in the daisyUI theme blocks
    (--speaker-N) so they track the theme — including prefers-dark before
    data-theme is set, and nested [data-theme] subtrees — automatically. */
