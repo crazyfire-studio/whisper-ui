@@ -7,6 +7,68 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-03
+
+A redesigned interface: the home page becomes the place to start a
+transcription and follow it, and the transcript page gets a player with a
+speaker timeline, a speakers panel and in-place search. Colors meet WCAG 2.2
+AA in both themes.
+
+### Deploy notes
+
+- No `.env` change and no database migration. Recreate the frontend and every
+  worker together, as usual.
+- `/upload` redirects to the home page and keeps its query string, so existing
+  links and bookmarks still work (#312).
+
+### Added
+
+- The home page hosts the upload form, under a summary strip of jobs in
+  progress, jobs that need attention and the last seven days' completions.
+  Failed jobs and recent quality warnings are listed above the form with a
+  retry button. The strip, that list and the recent transcripts follow each
+  poll (#312).
+- Jobs in progress show as processing lanes, each with a stepper of only the
+  stages that job runs (#311, #313).
+- Upload settings are a row of visible toggles instead of presets. Files and
+  folders share one picker that works from the keyboard, and pasted URLs are
+  checked against the server's rules, such as playlists and the line limit,
+  before sending (#308, #309).
+- The transcript page has a header with the job's facts and actions, a player
+  bar with a speaker timeline, a speakers panel with talk time and a filter,
+  and search that highlights matches in place and steps through them (#315,
+  #316, #318, #319). Speakers are marked with a shape as well as a color
+  (#317).
+- A transcript page opened before its job finishes shows the job's progress
+  and status until it is done (#320).
+- A deleted transcript can be restored for eight seconds, instead of the
+  delete being confirmed in a dialog first (#321).
+
+### Changed
+
+- The dashboard's daily figures count by the Taipei calendar day (#310).
+- Re-transcribe is disabled, with the reason, when retention has removed an
+  upload's source audio; URL jobs download again as before (#315).
+- Navigation loads full pages instead of swapping content with hx-boost (#312).
+- Dependencies: ctranslate2 4.9.1 and transformers 5.24.1 (#303); redis
+  8.2.0, Pydantic 2.14.4 and PyYAML 6.0.4 (#304); FastAPI 0.165.0 (#305);
+  yt-dlp 2026.11.23 (#306); RQ 3.0.1 and HTTPX 0.29.0 (#325).
+
+### Fixed
+
+- Text and controls meet WCAG 2.2 AA contrast in the light and dark themes;
+  secondary text no longer relies on opacity (#307).
+- Pages opened from the sidebar run their scripts again. hx-boost kept the
+  previous page's CSP nonce, so the new page's inline scripts were blocked,
+  for example on the upload and transcripts pages (#312).
+
+### Development
+
+- fakeredis 2.41.0, which works with redis-py 8.2 and no longer makes a DNS
+  lookup for each client, so the test suite cannot stall on a slow resolver
+  (#304).
+- jdx/mise-action 5.4.0 (#302, #324).
+
 ## [3.1.2] - 2026-11-24
 
 Share links stop working while their owner is deactivated, and are no longer
@@ -1322,7 +1384,8 @@ Error` JSON body while logging the full traceback, so an
   classification, missing-job handling) are now covered by unit tests
   in `test_pipeline_dispatcher.py` and `test_stage_tasks.py`.
 
-[Unreleased]: https://github.com/crazyfire-studio/whisper-ui/compare/v3.1.2...HEAD
+[Unreleased]: https://github.com/crazyfire-studio/whisper-ui/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/crazyfire-studio/whisper-ui/releases/tag/v3.2.0
 [3.1.2]: https://github.com/crazyfire-studio/whisper-ui/releases/tag/v3.1.2
 [3.1.1]: https://github.com/crazyfire-studio/whisper-ui/releases/tag/v3.1.1
 [3.1.0]: https://github.com/crazyfire-studio/whisper-ui/releases/tag/v3.1.0
