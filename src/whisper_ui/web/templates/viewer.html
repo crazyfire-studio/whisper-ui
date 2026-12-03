@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon_arrow_left, icon_copy, icon_download, icon_rotate_ccw, icon_search, icon_volume_x %}
+{% from "_icons.html" import icon_arrow_left, icon_circle_alert, icon_download, icon_file_x, icon_rotate_ccw, icon_volume_x %}
 {% from "_alert.html" import alert %}
 {% from "_retranscribe_event.html" import open_retranscribe %}
 {% from "_speaker_marks.html" import speaker_mark_defs %}
@@ -10,22 +10,31 @@
 <a href="/jobs" class="link link-hover inline-flex items-center gap-1 text-sm mb-4">{{ icon_arrow_left("w-4 h-4") }}{{ labels.NAV_JOBS }}</a>
 
 {% if error == 'not_found' %}
-{{ alert('error', labels.VIEWER_NOT_FOUND) }}
+{# The same message whether the job is gone or someone else's, so a link does not reveal which. #}
+<section class="card bg-base-100 border border-line">
+  <div class="empty-state">
+    <span class="empty-state-icon">{{ icon_file_x("w-6 h-6") }}</span>
+    <h1 class="text-lg font-bold">{{ labels.VIEWER_NOT_FOUND_TITLE }}</h1>
+    <p class="text-muted max-w-lg">{{ labels.VIEWER_NOT_FOUND_HINT }}</p>
+    <div class="flex flex-wrap justify-center gap-2 mt-2">
+      <a href="/" class="btn btn-primary">{{ labels.VIEWER_BACK_HOME }}</a>
+      <a href="/jobs" class="btn btn-outline">{{ labels.VIEWER_ALL_TRANSCRIPTS }}</a>
+    </div>
+  </div>
+</section>
 {% elif error == 'not_completed' %}
-{{ alert('error', labels.VIEWER_NOT_COMPLETED.format(status=job.status.value)) }}
+{% include "_viewer_progress.html" %}
 {% elif error == 'no_result' %}
-{{ alert('error', labels.VIEWER_RESULT_NOT_FOUND) }}
-{% endif %}
-
-{% if not result and not error %}
-{# No job selected — redirect should handle this, but fallback #}
-<div class="text-center py-16 text-muted">
-  <svg class="w-12 h-12 mx-auto mb-3 opacity-30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
-  </svg>
-  <p>{{ labels.VIEWER_EMPTY_STATE }}</p>
-  <a href="/jobs" class="btn btn-outline btn-sm mt-4">{{ labels.VIEWER_BACK_TO_JOBS }}</a>
-</div>
+<section class="card bg-base-100 border border-line">
+  <div class="empty-state">
+    <span class="empty-state-icon">{{ icon_circle_alert("w-6 h-6") }}</span>
+    <h1 class="text-lg font-bold">{{ labels.VIEWER_RESULT_MISSING_TITLE.format(name=job.filename) }}</h1>
+    <p class="text-muted max-w-lg">{{ labels.VIEWER_RESULT_MISSING_HINT }}</p>
+    <div class="flex flex-wrap justify-center gap-2 mt-2">
+      <a href="/viewer/{{ job.id }}" class="btn btn-primary">{{ labels.VIEWER_RELOAD }}</a>
+    </div>
+  </div>
+</section>
 {% endif %}
 
 {# Transcript display #}
