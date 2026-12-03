@@ -50,7 +50,7 @@ def _attention_context(db, owner_id: int | None) -> dict:
 
 
 def _recent_context(db, owner_id: int | None) -> dict:
-    completed = db.list_jobs_filtered(status=JobStatus.COMPLETED.value, limit=_RECENT_SHOWN, owner_id=owner_id)
+    completed = db.list_recently_finished(status=JobStatus.COMPLETED.value, limit=_RECENT_SHOWN, owner_id=owner_id)
     return {"recent_completed": completed}
 
 

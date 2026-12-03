@@ -207,6 +207,20 @@ class JobDatabase:
         ).fetchall()
         return [_row_to_job(r) for r in rows]
 
+    def list_recently_finished(self, *, status: str, limit: int, owner_id: int | None = None) -> list[Job]:
+        """List jobs in a finished ``status``, the latest to finish first.
+
+        A finished job's ``updated_at`` is when it finished (see
+        :meth:`set_share_token`), so a job submitted early that ran long still
+        comes before shorter ones submitted after it.
+        """
+        clauses, params = _job_filter(status=status, owner_id=owner_id)
+        rows = self._conn.execute(
+            f"SELECT * FROM jobs WHERE {' AND '.join(clauses)} ORDER BY updated_at DESC LIMIT ?",
+            (*params, limit),
+        ).fetchall()
+        return [_row_to_job(r) for r in rows]
+
     def list_stale_active_job_ids(self, timeout_seconds: int) -> list[str]:
         """Return ids of QUEUED/PROCESSING jobs whose updated_at is older than the timeout.
 

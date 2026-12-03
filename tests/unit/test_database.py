@@ -266,6 +266,21 @@ def test_list_jobs_filtered_by_status(db: JobDatabase):
     assert all(j.status == JobStatus.PENDING for j in pending)
 
 
+def test_list_recently_finished_orders_by_when_jobs_finished(db: JobDatabase):
+    early_long = Job(filename="long.mp3", status=JobStatus.COMPLETED, owner_id=1)
+    early_long.created_at, early_long.updated_at = "2026-12-01T00:00:00+00:00", "2026-12-01T05:00:00+00:00"
+    late_short = Job(filename="short.mp3", status=JobStatus.COMPLETED, owner_id=1)
+    late_short.created_at, late_short.updated_at = "2026-12-01T01:00:00+00:00", "2026-12-01T02:00:00+00:00"
+    others = Job(filename="other.mp3", status=JobStatus.COMPLETED, owner_id=2)
+    failed = Job(filename="failed.mp3", status=JobStatus.FAILED, owner_id=1)
+    for job in (early_long, late_short, others, failed):
+        db.insert_job(job)
+
+    finished = db.list_recently_finished(status="completed", limit=10, owner_id=1)
+
+    assert [j.filename for j in finished] == ["long.mp3", "short.mp3"]
+
+
 def test_recover_stale_jobs(db: JobDatabase):
     stale = Job(filename="stale.mp3", filepath="/tmp/stale.mp3")
     stale.status = JobStatus.PROCESSING

@@ -366,6 +366,22 @@ class TestDashboardRoutes:
         assert recent.startswith('<div id="home-recent" class="contents" hx-swap-oob="morph">')
         assert f'href="/viewer/{job.id}"' in recent
 
+    def test_recent_leads_with_the_latest_to_finish(self, client, db):
+        """A long job submitted first and finished last still shows, ahead of
+        five shorter ones submitted after it that filled the list."""
+        long_job = Job(filename="long.m4a", status=JobStatus.COMPLETED)
+        long_job.created_at, long_job.updated_at = "2026-12-01T00:00:00+00:00", "2026-12-01T05:00:00+00:00"
+        db.insert_job(long_job)
+        for i in range(5):
+            short = Job(filename=f"short-{i}.m4a", status=JobStatus.COMPLETED)
+            short.created_at, short.updated_at = f"2026-12-01T01:0{i}:00+00:00", f"2026-12-01T02:0{i}:00+00:00"
+            db.insert_job(short)
+
+        html = client.get("/").text
+
+        recent = html[html.index('<div id="home-recent"') :]
+        assert re.findall(r'href="/viewer/([0-9a-f]+)"', recent)[0] == long_job.id
+
     def test_the_empty_state_leaves_with_the_first_job(self, client, db):
         assert ui_labels.HOME_EMPTY in client.get("/").text
         db.insert_job(Job(filename="meeting.m4a", status=JobStatus.PROCESSING))
