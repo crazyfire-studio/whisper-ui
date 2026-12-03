@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
@@ -28,12 +26,10 @@ async def dashboard_page(request: Request, db: DbDep, redis: RedisDep, user: Cur
     total = sum(status_counts.values())
     active = status_counts.get(JobStatus.QUEUED.value, 0) + status_counts.get(JobStatus.PROCESSING.value, 0)
 
-    today_start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
-    completed_today = db.count_completed_since(today_start, owner_id=owner_id)
+    days = db.daily_summary(days=7, owner_id=owner_id)
 
     active_jobs, progress_data = _get_active_jobs_with_progress(db, redis, owner_id)
     recent_completed = db.list_jobs_filtered(status=JobStatus.COMPLETED.value, limit=5, owner_id=owner_id)
-    completed_by_day = db.count_completed_by_day(days=7, owner_id=owner_id)
 
     return templates.TemplateResponse(
         request=request,
@@ -42,12 +38,12 @@ async def dashboard_page(request: Request, db: DbDep, redis: RedisDep, user: Cur
             "active_page": "dashboard",
             "total_jobs": total,
             "active_count": active,
-            "completed_today": completed_today,
+            "completed_today": days[-1].completed,
             "active_jobs": active_jobs,
             "progress_data": progress_data,
             "recent_completed": recent_completed,
             "status_counts": status_counts,
-            "completed_by_day": completed_by_day,
+            "completed_by_day": [day.completed for day in days],
         },
     )
 

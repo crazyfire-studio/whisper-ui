@@ -720,48 +720,62 @@ def test_get_status_counts_with_owner_only_counts_user_jobs(db: JobDatabase):
     assert db.get_status_counts()[JobStatus.COMPLETED.value] == 2
 
 
-def test_count_completed_by_day_returns_fixed_width_bucket_list(db: JobDatabase):
-    """7-day sparkline contract: result length equals days, oldest first."""
-    long_ago = "2000-01-01T00:00:00+00:00"
-    completed = Job(filename="old.mp3", filepath="/tmp/old.mp3")
-    completed.status = JobStatus.COMPLETED
-    completed.updated_at = long_ago
-    db.insert_job(completed)
-
-    buckets = db.count_completed_by_day(days=7)
-
-    assert len(buckets) == 7
-    assert all(isinstance(value, int) for value in buckets)
-    assert sum(buckets) == 0  # `long_ago` falls outside the 7-day window
+_NOW = datetime(2026, 12, 2, 6, 20, tzinfo=UTC)  # 14:20 on 2026-12-02 in Taipei
 
 
-def test_count_completed_by_day_groups_today_under_owner(db: JobDatabase):
-    """Bucket counts respect the owner_id filter and roll up by UTC day."""
-    mine = Job(filename="m.mp3", filepath="/tmp/m.mp3", owner_id=1)
-    mine.status = JobStatus.COMPLETED
-    db.insert_job(mine)
-    theirs = Job(filename="t.mp3", filepath="/tmp/t.mp3", owner_id=2)
-    theirs.status = JobStatus.COMPLETED
-    db.insert_job(theirs)
-
-    mine_buckets = db.count_completed_by_day(days=7, owner_id=1)
-    everyone_buckets = db.count_completed_by_day(days=7)
-
-    assert mine_buckets[-1] == 1
-    assert everyone_buckets[-1] == 2
+def _finished_job(
+    db: JobDatabase, status: JobStatus, updated_at: str, *, owner_id: int = 1, duration: float | None = None
+):
+    job = Job(filename="a.mp3", filepath="/tmp/a.mp3", owner_id=owner_id, duration=duration)
+    job.status = status
+    job.updated_at = updated_at
+    db.insert_job(job)
 
 
-def test_count_completed_since_with_owner(db: JobDatabase):
-    mine = Job(filename="a.mp3", filepath="/tmp/a.mp3", owner_id=1)
-    mine.status = JobStatus.COMPLETED
-    db.insert_job(mine)
-    theirs = Job(filename="b.mp3", filepath="/tmp/b.mp3", owner_id=2)
-    theirs.status = JobStatus.COMPLETED
-    db.insert_job(theirs)
+def test_daily_summary_returns_one_entry_per_day_oldest_first(db: JobDatabase):
+    days = db.daily_summary(days=7, now=_NOW)
 
-    long_ago = "2000-01-01T00:00:00+00:00"
-    assert db.count_completed_since(long_ago, owner_id=1) == 1
-    assert db.count_completed_since(long_ago) == 2
+    assert [d.day.isoformat() for d in days] == [f"2026-11-{n}" for n in range(26, 31)] + ["2026-12-01", "2026-12-02"]
+    assert all(d.completed == d.failed == 0 for d in days)
+
+
+def test_daily_summary_splits_days_at_taipei_midnight(db: JobDatabase):
+    # 15:59 and 16:00 UTC on 12/01 are 23:59 on 12/01 and 00:00 on 12/02 in Taipei.
+    _finished_job(db, JobStatus.COMPLETED, "2026-12-01T15:59:00+00:00")
+    _finished_job(db, JobStatus.COMPLETED, "2026-12-01T16:00:00+00:00")
+
+    days = db.daily_summary(days=7, now=_NOW)
+
+    assert (days[-2].completed, days[-1].completed) == (1, 1)
+
+
+def test_daily_summary_counts_failures_and_completed_audio(db: JobDatabase):
+    _finished_job(db, JobStatus.COMPLETED, "2026-12-02T01:00:00+00:00", duration=2530.0)
+    _finished_job(db, JobStatus.COMPLETED, "2026-12-02T02:00:00+00:00", duration=None)
+    _finished_job(db, JobStatus.FAILED, "2026-12-02T03:00:00+00:00", duration=600.0)
+    _finished_job(db, JobStatus.QUEUED, "2026-12-02T04:00:00+00:00", duration=900.0)
+
+    today = db.daily_summary(days=7, now=_NOW)[-1]
+
+    assert (today.completed, today.failed, today.completed_audio_seconds) == (2, 1, 2530.0)
+
+
+def test_daily_summary_ignores_jobs_outside_the_window(db: JobDatabase):
+    # 15:59 UTC on 11/25 is still 11/25 in Taipei, the day before the window.
+    _finished_job(db, JobStatus.COMPLETED, "2026-11-25T15:59:00+00:00")
+    _finished_job(db, JobStatus.COMPLETED, "2000-01-01T00:00:00+00:00")
+
+    days = db.daily_summary(days=7, now=_NOW)
+
+    assert sum(d.completed for d in days) == 0
+
+
+def test_daily_summary_with_owner_counts_only_that_users_jobs(db: JobDatabase):
+    _finished_job(db, JobStatus.COMPLETED, "2026-12-02T01:00:00+00:00", owner_id=1)
+    _finished_job(db, JobStatus.COMPLETED, "2026-12-02T01:00:00+00:00", owner_id=2)
+
+    assert db.daily_summary(days=7, owner_id=1, now=_NOW)[-1].completed == 1
+    assert db.daily_summary(days=7, now=_NOW)[-1].completed == 2
 
 
 def test_has_active_jobs_with_owner(db: JobDatabase):

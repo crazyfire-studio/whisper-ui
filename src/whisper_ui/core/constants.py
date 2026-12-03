@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+from datetime import timedelta, timezone
+
+# Calendar days for the dashboard's daily figures. Taiwan has no daylight
+# saving, so a fixed offset is exact and needs no tzdata in the slim images.
+DISPLAY_TIMEZONE = timezone(timedelta(hours=8), name="Asia/Taipei")
+
 # String truncation lengths
 ERROR_MAX_LENGTH = 1000
 ERROR_DISPLAY_LENGTH = 200
