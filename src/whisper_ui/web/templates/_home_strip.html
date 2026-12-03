@@ -1,9 +1,10 @@
 {% from "_icons.html" import icon_activity, icon_circle_alert, icon_circle_check %}
 {# Summary strip of the home page. dashboard.html renders it in place and
-   /dashboard/active sends it again out of band (summary_oob), so its
-   figures move with the in-progress section and after a retry. The wrapper
+   /dashboard/active sends it again out of band (home_oob), so its
+   figures move with the in-progress section and after a retry. It morphs
+   rather than replaces, so a poll keeps focus on its links. The wrapper
    stays even without jobs, so the first job's swap has a target. #}
-<div id="home-strip" class="contents"{% if summary_oob %} hx-swap-oob="true"{% endif %}>
+<div id="home-strip" class="contents"{% if home_oob %} hx-swap-oob="morph"{% endif %}>
 {% if total_jobs %}
 {%- set today = days[-1] -%}
 {%- set delta = today.completed - days[-2].completed -%}

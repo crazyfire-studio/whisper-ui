@@ -1,10 +1,10 @@
 {% from "_icons.html" import icon_circle_alert, icon_triangle_alert, icon_rotate_ccw %}
 {# Failed jobs and recent quality warnings, above the composer. It renders
-   nothing when there is nothing to act on, and refetches itself whenever a
-   retry or delete fires refreshJobList. #}
+   nothing when there is nothing to act on. /dashboard/active sends it again
+   out of band (home_oob) on every poll and after a retry or delete, so it
+   stays in step with the summary strip that links to it. #}
 {%- set attention_total = attention_failed + attention_warned -%}
-<div id="home-attention" data-quiet-poll
-     hx-get="/dashboard/attention" hx-trigger="refreshJobList from:body" hx-swap="morph:outerHTML">
+<div id="home-attention"{% if home_oob %} hx-swap-oob="morph"{% endif %}>
   {% if attention_total %}
   <section class="flex flex-col gap-2 p-3 rounded-box border {% if attention_failed %}bg-danger-soft border-danger-border{% else %}bg-warning-soft border-warning-border{% endif %}"
            aria-labelledby="attention-title">
