@@ -342,8 +342,16 @@ class TestDashboardRoutes:
         html = client.get("/dashboard/active").text
 
         strip = re.search(r'<div id="home-strip"[^>]*>.*</section>\s*</div>', html, re.S).group(0)
-        assert 'hx-swap-oob="true"' in strip
         assert re.findall(r'<span class="home-strip-figure">(\d+)</span>', strip) == ["1", "0", "0"]
+
+    def test_home_polls_morph_the_summary_strip_so_its_links_keep_focus(self, client, db):
+        """A plain out-of-band swap replaced the strip's links every 5 seconds
+        and dropped keyboard focus back to the page."""
+        db.insert_job(Job(filename="a.mp3", status=JobStatus.PROCESSING))
+
+        html = client.get("/dashboard/active").text
+
+        assert '<div id="home-strip" class="contents" hx-swap-oob="morph">' in html
 
     def test_home_page_renders_the_summary_strip_in_place(self, client, db):
         db.insert_job(Job(filename="a.mp3", status=JobStatus.COMPLETED))
