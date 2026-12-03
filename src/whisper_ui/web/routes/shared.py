@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
+from whisper_ui.core.constants import VIEWER_SEARCH_SEGMENT_LIMIT
 from whisper_ui.core.models import Job, JobStatus
 from whisper_ui.storage import users_repo
 from whisper_ui.web.deps import DbDep, FileStoreDep, make_content_disposition, templates
@@ -64,6 +65,7 @@ async def shared_viewer(request: Request, share_token: str, db: DbDep, filestore
             "speaker_colors": speaker_colors,
             "media_available": media_available,
             "media_is_video": media_is_video,
+            "search_disabled": len(result.segments) > VIEWER_SEARCH_SEGMENT_LIMIT,
             "share_token": share_token,
         },
     )

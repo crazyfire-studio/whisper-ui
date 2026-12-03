@@ -1431,21 +1431,26 @@ class TestViewerRoutes:
         assert "opacity-0 group-hover:opacity-100" not in resp.text
         assert 'aria-label="複製此段"' in resp.text
 
-    def test_viewer_renders_speaker_glyph_when_speaker_assigned(self, client, db, filestore):
-        """Non-color cue for speakers (WCAG 1.4.1): segments with a speaker
-        should render one of the eight glyphs alongside the speaker label."""
+    def test_viewer_marks_each_speaker_with_a_shape_as_well_as_a_color(self, client, db, filestore):
+        """Non-color cue for speakers (WCAG 1.4.1): each speaker's name comes
+        with its own shape, and the name itself stays in the text color."""
         segments = [Segment(start=0.0, end=1.0, text="hello", speaker="SPEAKER_00")]
-        result = TranscriptResult(segments=segments, language="zh", duration=1.0)
-        job = Job(filename="diar.mp3", status=JobStatus.COMPLETED, language="zh")
-        result_path = filestore.save_result(job.id, result)
-        job.result_path = str(result_path)
-        db.insert_job(job)
+        job = _create_transcript(db, filestore, segments)
 
         resp = client.get(f"/viewer/{job.id}")
 
-        assert resp.status_code == 200
-        assert "[SPEAKER_00]" in resp.text
-        assert any(glyph in resp.text for glyph in "●▲■◆★✦◉♦")
+        assert 'id="speaker-mark-1"' in resp.text
+        assert '<use href="#speaker-mark-1"></use></svg>SPEAKER_00</strong>' in resp.text
+        assert 'class="speaker-label"' in resp.text
+
+    def test_viewer_gives_speakers_past_the_eighth_one_neutral_mark(self, client, db, filestore):
+        segments = [Segment(start=float(i), end=i + 1.0, text="a", speaker=f"SPEAKER_{i:02d}") for i in range(10)]
+        job = _create_transcript(db, filestore, segments)
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert resp.text.count('<use href="#speaker-mark-other"></use></svg>') == 2
+        assert '<use href="#speaker-mark-8"></use></svg>SPEAKER_07' in resp.text
 
     def test_viewer_includes_keyboard_shortcut_hint(self, client, db, filestore):
         """Viewer should expose its keyboard shortcuts so they are
@@ -1813,6 +1818,17 @@ class TestShareRoutes:
 
         assert resp.status_code == 200
         assert "shared words" in resp.text
+
+    def test_shared_viewer_uses_the_viewers_transcript_lines(self, app, db, filestore):
+        from fastapi.testclient import TestClient
+
+        job = _create_shared_job(db, filestore)
+
+        resp = TestClient(app).get(f"/shared/{job.share_token}")
+
+        assert 'class="segment group' in resp.text
+        assert 'id="speaker-mark-1"' in resp.text
+        assert ui_labels.VIEWER_COPY_SEGMENT not in resp.text
 
     def test_shared_viewer_unknown_token_returns_404(self, app):
         from fastapi.testclient import TestClient

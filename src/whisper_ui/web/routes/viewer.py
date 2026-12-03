@@ -56,13 +56,17 @@ _SPEAKER_COLOR_CLASSES = [
 
 
 def _build_speaker_colors(segments: list) -> dict[str, str]:
-    """Assign a color CSS class to each unique speaker."""
+    """Assign a color class to each speaker in order of appearance.
+
+    The palette has eight colors with a shape each; from the ninth speaker on
+    they share one neutral class rather than repeat a color another speaker has.
+    """
     colors: dict[str, str] = {}
     for seg in segments:
         speaker = getattr(seg, "speaker", None)
         if speaker and speaker not in colors:
-            idx = len(colors) % len(_SPEAKER_COLOR_CLASSES)
-            colors[speaker] = _SPEAKER_COLOR_CLASSES[idx]
+            idx = len(colors)
+            colors[speaker] = _SPEAKER_COLOR_CLASSES[idx] if idx < len(_SPEAKER_COLOR_CLASSES) else "speaker-other"
     return colors
 
 

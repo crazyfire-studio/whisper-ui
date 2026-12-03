@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+{% from "_speaker_marks.html" import speaker_mark_defs %}
 <html lang="zh-Hant"
       x-data="{ theme: window.matchMedia('(prefers-color-scheme: dark)').matches ? 'whisper-dark' : 'whisper-light' }"
       :data-theme="theme">
@@ -127,7 +128,7 @@
     {% endif %}
 
     {% if result.segments %}
-    {% set _speaker_glyphs = ['●', '▲', '■', '◆', '★', '✦', '◉', '♦'] %}
+    {{ speaker_mark_defs() }}
     <div class="{{ 'has-player' if media_available else '' }}"
          x-data="sharedViewerData({{ result.segments|length }})"
          x-init="initPlayer()"
@@ -140,7 +141,7 @@
          ">
 
       {# Search #}
-      {% if result.segments|length <= 5000 %}
+      {% if not search_disabled %}
       <div class="sticky top-0 z-10 bg-base-100 border-b border-line pb-3 mb-4 pt-2">
         <div class="relative max-w-sm">
           <span class="absolute left-3 top-1/2 -translate-y-1/2 text-muted">
@@ -155,40 +156,8 @@
       </div>
       {% endif %}
 
-      {# Segments #}
-      <div class="transcript-container">
-        {% for seg in result.segments %}
-        {%- set _color_class = speaker_colors.get(seg.speaker, '') if seg.speaker else '' -%}
-        {%- set _glyph_idx_raw = _color_class.rsplit('-', 1)[-1] if _color_class else '' -%}
-        <div class="segment group flex gap-3 py-2 px-3 rounded-box hover:bg-base-200 transition-colors"
-             data-seg-idx="{{ loop.index0 }}" data-start="{{ seg.start }}" data-end="{{ seg.end }}"
-             :class="{ 'segment-active': currentSegIdx === {{ loop.index0 }} }"
-             {% if result.segments|length <= 5000 %}data-text="{{ seg.text|lower|e }}"
-             x-show="!search || $el.dataset.text.includes(search.toLowerCase())"
-             x-transition.opacity{% endif %}>
-          {% if media_available %}
-          <button type="button" class="timestamp-btn text-xs font-mono text-muted whitespace-nowrap pt-0.5"
-                  title="{{ labels.VIEWER_SEEK_TO }}"
-                  @click="seekTo({{ seg.start }})">{{ seg.start|format_time }}</button>
-          {% else %}
-          <code class="text-xs font-mono text-muted whitespace-nowrap pt-0.5">{{ seg.start|format_time }}</code>
-          {% endif %}
-          <div class="flex-1 min-w-0">
-            {% if seg.speaker %}
-            <strong class="text-xs font-medium {{ _color_class }}">
-              {% if _glyph_idx_raw in ('1','2','3','4','5','6','7','8') %}
-              <span class="font-mono mr-0.5" aria-hidden="true">{{ _speaker_glyphs[_glyph_idx_raw|int - 1] }}</span>
-              {% endif %}
-              [{{ seg.speaker }}]
-            </strong>
-            {% endif %}
-            <span {% if result.segments|length <= 5000 %}data-raw="{{ seg.text|e }}"
-                  x-html="window.whisperHighlight($el.dataset.raw, search)"{% endif %}>{{ seg.text }}</span>
-          </div>
-        </div>
-        {% endfor %}
-      </div>
-      {% if result.segments|length <= 5000 %}
+      {% include "_transcript_lines.html" %}
+      {% if not search_disabled %}
       <p class="text-center py-8 text-muted"
          x-show="search && matchCount === 0"
          x-transition.opacity>
