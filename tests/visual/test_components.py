@@ -5,7 +5,9 @@ cues that must not silently regress:
 
 * the soft-alert left accent bar stays distinct from the alert surface — the
   non-color cue that pairs with the per-variant icon (see ``_alert.html``);
-* a select chip shrinks with a narrow column instead of widening the page.
+* a select chip shrinks with a narrow column instead of widening the page;
+* x-cloak hides an element until Alpine starts;
+* a popover spans the action row on phones and hangs off its button from md.
 
 Like ``test_contrast.py`` this reads *rendered* sRGB colors (OKLCH lightness is
 not a reliable proxy), so it is the objective oracle for these CSS tokens.
@@ -62,10 +64,33 @@ def test_select_chip_shrinks_to_a_narrow_column(page: Page) -> None:
     assert chip["width"] <= column["width"], f"chip {chip['width']}px wider than column {column['width']}px"
 
 
+def test_x_cloak_hides_until_alpine_starts(page: Page) -> None:
+    page.goto(_HARNESS.resolve().as_uri())
+    assert not page.locator("#cloaked").is_visible()
+
+
+def test_popover_spans_the_action_row_on_phones(page: Page) -> None:
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(_HARNESS.resolve().as_uri())
+    row = page.locator("#action-row").bounding_box()
+    popover = page.locator("#open-popover").bounding_box()
+    assert abs(popover["x"] - row["x"]) <= 1
+    assert abs(popover["width"] - row["width"]) <= 1
+
+
+def test_popover_hangs_off_its_button_from_md(page: Page) -> None:
+    page.set_viewport_size({"width": 1024, "height": 768})
+    page.goto(_HARNESS.resolve().as_uri())
+    wrap = page.locator("#popover-wrap").bounding_box()
+    popover = page.locator("#open-popover").bounding_box()
+    assert abs((popover["x"] + popover["width"]) - (wrap["x"] + wrap["width"])) <= 1
+
+
 def test_a_file_picker_is_focusable_and_shows_its_focus_on_the_label(page: Page) -> None:
     page.goto(_HARNESS.resolve().as_uri())
-    page.keyboard.press("Tab")
-    while page.evaluate("document.activeElement.id") not in ("picker-input", ""):
+    for _ in range(30):
         page.keyboard.press("Tab")
+        if page.evaluate("document.activeElement.id") == "picker-input":
+            break
     assert page.evaluate("document.activeElement.id") == "picker-input"
     assert page.locator("#picker").evaluate("el => getComputedStyle(el).outlineStyle") != "none"

@@ -1,15 +1,10 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon_copy, icon_check, icon_search, icon_download, icon_link %}
+{% from "_icons.html" import icon_arrow_left, icon_copy, icon_download, icon_rotate_ccw, icon_search, icon_volume_x %}
 {% from "_alert.html" import alert %}
+{% from "_retranscribe_event.html" import open_retranscribe %}
 
 {% block content %}
-{# Breadcrumb #}
-<div class="breadcrumbs text-sm mb-4">
-  <ul>
-    <li><a href="/jobs">{{ labels.NAV_JOBS }}</a></li>
-    {% if job %}<li>{{ job.filename }}</li>{% endif %}
-  </ul>
-</div>
+<a href="/jobs" class="link link-hover inline-flex items-center gap-1 text-sm mb-4">{{ icon_arrow_left("w-4 h-4") }}{{ labels.NAV_JOBS }}</a>
 
 {% if error == 'not_found' %}
 {{ alert('error', labels.VIEWER_NOT_FOUND) }}
@@ -32,25 +27,10 @@
 
 {# Transcript display #}
 {% if result %}
-<h1 class="text-xl font-medium mb-2">{{ labels.VIEWER_TRANSCRIPT_TITLE.format(name=job.filename) }}</h1>
-
-{% if job.quality_warning %}
-{{ alert('warning', job.quality_warning, 'mb-4') }}
-{% endif %}
-
-{% if job.source_url %}
-<p class="text-sm mb-1">
-  <span class="text-muted">{{ labels.VIEWER_SOURCE_URL }}：</span>
-  <a href="{{ job.source_url }}" target="_blank" rel="noopener noreferrer"
-     class="link link-primary">{{ job.source_url }}</a>
-</p>
-{% endif %}
-
-{% if result.duration > 0 %}
-{% set minutes = (result.duration // 60)|int %}
-{% set seconds = (result.duration % 60)|int %}
-<p class="text-sm text-muted mb-4">{{ labels.VIEWER_METADATA.format(minutes=minutes, seconds=seconds, segments=result.segments|length, language=result.language) }}</p>
-{% endif %}
+<div class="flex flex-col gap-4 mb-4">
+  {% include "_viewer_head.html" %}
+  {% if job.quality_warning %}{{ alert('warning', job.quality_warning) }}{% endif %}
+</div>
 
 {% if media_available %}
 <div class="player-wrapper">
@@ -75,7 +55,9 @@
      x-init="initPlayer()"
 @keydown.window="
   const tag = document.activeElement.tagName;
-  const inField = tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement.isContentEditable;
+  {# Form controls and an open dialog (re-transcribe) keep their own keys:
+     arrows must move a select, not the transcript. #}
+  const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || document.activeElement.isContentEditable || !!document.querySelector('dialog[open]');
   if ($event.key === '/' && !inField) { $event.preventDefault(); focusSearch(); }
   else if ($event.key === 'Escape' && document.activeElement.matches('input[type=search]')) { clearSearch(); document.activeElement.blur(); }
   else if (!inField && $event.key === 'ArrowDown') { $event.preventDefault(); navigateSegments(1); }
@@ -88,66 +70,6 @@
 ">
   {# Sticky toolbar #}
   <div class="sticky top-0 z-10 bg-base-100 border-b border-line pb-3 mb-4 pt-2">
-    {# Export buttons #}
-    <div class="flex flex-wrap items-center gap-2 mb-3">
-      <div class="flex flex-wrap gap-1">
-        {% for fmt in export_formats %}
-        <a href="/viewer/{{ job.id }}/export/{{ fmt }}" class="btn btn-sm btn-outline" download
-           title="{{ labels.VIEWER_EXPORT_TOOLTIPS.get(fmt, '') }}">
-          {{ fmt|upper }}
-        </a>
-        {% endfor %}
-        {% if media_available %}
-        <a href="/viewer/{{ job.id }}/media" class="btn btn-sm btn-outline" download>
-          {{ icon_download("w-4 h-4") }} {{ labels.VIEWER_DOWNLOAD_MEDIA }}
-        </a>
-        {% endif %}
-      </div>
-      <button class="btn btn-sm btn-ghost gap-1"
-              x-data="{ copied: false }"
-              @click="
-                const text = Array.from(document.querySelectorAll('.segment'))
-                  .filter(s => s.style.display !== 'none')
-                  .map(s => s.textContent.trim()).join('\n');
-                navigator.clipboard.writeText(text).then(() => { copied = true; setTimeout(() => copied = false, 2000) });
-              ">
-        <template x-if="!copied">
-          <span class="flex items-center gap-1">{{ icon_copy("w-4 h-4") }} {{ labels.VIEWER_COPY }}</span>
-        </template>
-        <template x-if="copied">
-          <span class="flex items-center gap-1 text-success">{{ icon_check("w-4 h-4") }} {{ labels.VIEWER_COPIED }}</span>
-        </template>
-      </button>
-
-      {# Share button #}
-      {% if job.share_token %}
-      <div class="flex items-center gap-1" x-data="{ linkCopied: false }">
-        <button class="btn btn-sm btn-ghost gap-1"
-                @click="
-                  window.whisperCopy(window.location.origin + '/shared/{{ job.share_token }}')
-                    .then(() => { linkCopied = true; setTimeout(() => linkCopied = false, 2000) });
-                ">
-          <template x-if="!linkCopied">
-            <span class="flex items-center gap-1">{{ icon_link("w-4 h-4") }} {{ labels.VIEWER_SHARE_COPY_LINK }}</span>
-          </template>
-          <template x-if="linkCopied">
-            <span class="flex items-center gap-1 text-success">{{ icon_check("w-4 h-4") }} {{ labels.VIEWER_SHARE_LINK_COPIED }}</span>
-          </template>
-        </button>
-        <button class="btn btn-sm btn-ghost text-error"
-                hx-delete="/viewer/{{ job.id }}/share"
-                hx-confirm="{{ labels.VIEWER_SHARE_REVOKE_CONFIRM }}">
-          {{ labels.VIEWER_SHARE_REVOKE }}
-        </button>
-      </div>
-      {% else %}
-      <button class="btn btn-sm btn-ghost gap-1"
-              hx-post="/viewer/{{ job.id }}/share">
-        {{ icon_link("w-4 h-4") }} {{ labels.VIEWER_SHARE }}
-      </button>
-      {% endif %}
-    </div>
-
     {% if search_disabled %}
     {# Live search would lock up the browser tab on transcripts this large. #}
     {{ alert('info', labels.VIEWER_SEARCH_DISABLED.format(count=result.segments|length), 'text-xs') }}
@@ -240,27 +162,26 @@
   {% endif %}
 </div>
 {% else %}
-{# No segments: export-only toolbar #}
-<div class="sticky top-0 z-10 bg-base-100 border-b border-line pb-3 mb-4 pt-2">
-  <div class="flex flex-wrap items-center gap-2">
-    <div class="flex flex-wrap gap-1">
-      {% for fmt in export_formats %}
-      <a href="/viewer/{{ job.id }}/export/{{ fmt }}" class="btn btn-sm btn-outline" download
-         title="{{ labels.VIEWER_EXPORT_TOOLTIPS.get(fmt, '') }}">
-        {{ fmt|upper }}
-      </a>
-      {% endfor %}
+<section class="card bg-base-100 border border-line">
+  <div class="empty-state">
+    <span class="empty-state-icon">{{ icon_volume_x("w-6 h-6") }}</span>
+    <h2 class="text-lg font-bold">{{ labels.VIEWER_NO_SPEECH }}</h2>
+    <p class="text-muted max-w-lg">{{ labels.VIEWER_NO_SPEECH_HINT.format(language=LANGUAGE_LABELS.get(result.language, result.language)) }}</p>
+    <div class="flex flex-wrap justify-center gap-2 mt-2">
+      {% if can_retranscribe %}
+      <button type="button" class="btn btn-primary gap-2" @click="{{ open_retranscribe(job) }}" x-data>{{ icon_rotate_ccw("w-4 h-4") }}{{ labels.VIEWER_RETRANSCRIBE }}</button>
+      {% else %}
+      <p class="text-sm text-muted">{{ labels.VIEWER_RETRANSCRIBE_SOURCE_GONE }}</p>
+      {% endif %}
       {% if media_available %}
-      <a href="/viewer/{{ job.id }}/media" class="btn btn-sm btn-outline" download>
-        {{ icon_download("w-4 h-4") }} {{ labels.VIEWER_DOWNLOAD_MEDIA }}
-      </a>
+      <a href="/viewer/{{ job.id }}/media" class="btn btn-outline gap-2" download>{{ icon_download("w-4 h-4") }}{{ labels.VIEWER_DOWNLOAD }}{{ labels.VIEWER_MEDIA_VIDEO if media_is_video else labels.VIEWER_MEDIA_AUDIO }}</a>
       {% endif %}
     </div>
   </div>
-</div>
-<p class="text-sm text-muted">{{ labels.VIEWER_NO_SEGMENTS }}</p>
+</section>
 {% endif %}
 
+{% include "_retranscribe_dialog.html" %}
 {% endif %}
 {% endblock %}
 

@@ -8,6 +8,7 @@ import pytest
 from tests.conftest import authed_test_client, flash_messages
 from tests.helpers.store import list_jobs, save_upload
 from whisper_ui.core.constants import MAX_BATCH_SIZE, MULTIPART_HEADROOM_BYTES
+from whisper_ui.core.languages import LANGUAGE_LABELS
 from whisper_ui.core.models import Job, JobStatus, Segment, TranscriptResult
 from whisper_ui.ui import labels as ui_labels
 from whisper_ui.web.app import create_app
@@ -67,6 +68,19 @@ def _create_completed_job(db, filestore) -> Job:
     job.result_path = str(result_path)
     db.insert_job(job)
     return job
+
+
+def _create_transcript(db, filestore, segments: list[Segment], **job_fields) -> Job:
+    result = TranscriptResult(segments=segments, language="zh", duration=segments[-1].end if segments else 60.0)
+    job = Job(filename="talk.mp3", status=JobStatus.COMPLETED, language="zh", **job_fields)
+    job.result_path = str(filestore.save_result(job.id, result))
+    db.insert_job(job)
+    return job
+
+
+def _give_media(filestore, job: Job) -> None:
+    """Put the job's audio on disk where the viewer and re-transcribe look for it."""
+    filestore.prepare_upload_path(job.id, "audio.m4a").write_bytes(b"fake audio")
 
 
 def _create_failed_job(db, *, source_url: str | None = None) -> Job:
@@ -732,8 +746,16 @@ class TestJobsRoutes:
 
         assert f'x-model.number="numSpeakers" min="0" max="{MAX_NUM_SPEAKERS}"' in html
 
-    def test_jobs_page_shows_re_transcribe_for_completed_job(self, client, db, filestore):
+    def test_jobs_page_hides_re_transcribe_for_an_upload_without_its_audio(self, client, db, filestore):
         _create_completed_job(db, filestore)
+
+        resp = client.get("/jobs")
+
+        assert "$dispatch('open-retranscribe'" not in resp.text
+
+    def test_jobs_page_shows_re_transcribe_for_completed_job(self, client, db, filestore):
+        job = _create_completed_job(db, filestore)
+        _give_media(filestore, job)
         resp = client.get("/jobs")
         assert resp.status_code == 200
         assert "open-retranscribe" in resp.text
@@ -1364,7 +1386,7 @@ class TestViewerRoutes:
 
         resp = client.get(f"/viewer/{job.id}")
         assert resp.status_code == 200
-        assert "下載影片" not in resp.text
+        assert f"/viewer/{job.id}/media" not in resp.text
 
     def test_viewer_renders_segment_text_server_side(self, client, db, filestore):
         """Regression: transcript text must render as server-side element content,
@@ -1441,6 +1463,17 @@ class TestViewerRoutes:
         assert "鍵盤捷徑" in resp.text
         assert "聚焦搜尋" in resp.text
 
+    def test_viewer_shortcuts_leave_form_controls_and_open_dialogs_alone(self, client, db, filestore):
+        """Arrow keys on the re-transcribe dialog's selects must move the select,
+        not jump through the transcript."""
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        field_line = next(line for line in resp.text.splitlines() if "const inField" in line)
+        assert "'SELECT'" in field_line
+        assert "dialog[open]" in field_line
+
     def test_viewer_copy_shortcut_ignores_modifier_combos(self, client, db, filestore):
         """Pressing Ctrl+C / Cmd+C to copy selected transcript text must not
         trigger copyActive() and overwrite the user's clipboard selection."""
@@ -1473,7 +1506,7 @@ class TestViewerRoutes:
 
         resp = client.get(f"/viewer/{job.id}")
         assert resp.status_code == 200
-        assert "下載影片" not in resp.text
+        assert f"/viewer/{job.id}/media" not in resp.text
 
     def test_viewer_shows_download_media_when_source_media_present(self, client, db, filestore):
         """Positive control: if the media file is still on disk, the button
@@ -1497,7 +1530,105 @@ class TestViewerRoutes:
 
         resp = client.get(f"/viewer/{job.id}")
         assert resp.status_code == 200
-        assert "下載影片" in resp.text
+        assert f'href="/viewer/{job.id}/media"' in resp.text
+        assert ui_labels.VIEWER_MEDIA_VIDEO in resp.text
+
+    def test_viewer_header_lists_the_transcripts_facts(self, client, db, filestore):
+        segments = [
+            Segment(start=0.0, end=1.0, text="a", speaker="SPEAKER_00"),
+            Segment(start=1.0, end=2.0, text="b", speaker="SPEAKER_01"),
+            Segment(start=2.0, end=3.0, text="c", speaker="SPEAKER_00"),
+        ]
+        job = _create_transcript(db, filestore, segments, model_name="large-v3")
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert '<h1 class="v-title">talk.mp3</h1>' in resp.text
+        assert ui_labels.VIEWER_SPEAKER_COUNT.format(count=2) in resp.text
+        assert ui_labels.VIEWER_SEGMENT_COUNT.format(count=3) in resp.text
+        assert LANGUAGE_LABELS["zh"] in resp.text
+        assert "large-v3" in resp.text
+
+    def test_viewer_download_menu_lists_formats_with_their_use_in_that_order(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        positions = [resp.text.index(f'href="/viewer/{job.id}/export/{fmt}"') for fmt in ui_labels.VIEWER_FORMAT_HINTS]
+        assert positions == sorted(positions)
+        for hint in ui_labels.VIEWER_FORMAT_HINTS.values():
+            assert hint in resp.text
+
+    def test_viewer_without_speech_offers_a_rerun_instead_of_downloads(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [])
+        _give_media(filestore, job)
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert ui_labels.VIEWER_NO_SPEECH in resp.text
+        assert 'aria-controls="download-menu"' not in resp.text
+        assert 'aria-controls="share-menu"' not in resp.text
+        assert "open-retranscribe" in resp.text
+        assert 'x-data="retranscribeDialog()"' in resp.text
+
+    def test_viewer_share_popover_offers_to_create_a_link(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert f'hx-post="/viewer/{job.id}/share"' in resp.text
+        assert ui_labels.VIEWER_SHARE_CREATE in resp.text
+
+    def test_viewer_share_popover_asks_before_revoking_the_link(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+        db.set_share_token(job.id, "test-share-token-not-real")
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert 'value="/shared/test-share-token-not-real"' in resp.text
+        assert ui_labels.VIEWER_SHARE_REVOKE_TITLE in resp.text
+        assert f'hx-delete="/viewer/{job.id}/share"' in resp.text
+        assert "hx-confirm" not in resp.text
+
+    def test_viewer_more_menu_opens_the_retranscribe_dialog(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")], model_name="large-v3")
+        _give_media(filestore, job)
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert 'aria-controls="more-menu"' in resp.text
+        assert ui_labels.VIEWER_RETRANSCRIBE in resp.text
+        assert f"jobId: '{job.id}'" in resp.text
+        assert 'x-data="retranscribeDialog()"' in resp.text
+        assert '<option value="large-v3">' in resp.text
+
+    def test_viewer_says_why_an_upload_without_its_audio_cannot_be_rerun(self, client, db, filestore):
+        """The server refuses a re-run once retention removed an upload's audio
+        (409), so the page says so instead of opening the dialog."""
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert ui_labels.VIEWER_RETRANSCRIBE_SOURCE_GONE in resp.text
+        assert f"jobId: '{job.id}'" not in resp.text
+
+    def test_viewer_without_speech_or_audio_says_why_there_is_no_rerun(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert ui_labels.VIEWER_RETRANSCRIBE_SOURCE_GONE in resp.text
+        assert "$dispatch('open-retranscribe'" not in resp.text
+
+    def test_viewer_reruns_a_url_job_even_without_its_media(self, client, db, filestore):
+        job = _create_transcript(
+            db, filestore, [Segment(start=0.0, end=1.0, text="a")], source_url="https://youtu.be/dQw4w9WgXcQ"
+        )
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert f"jobId: '{job.id}'" in resp.text
+        assert ui_labels.VIEWER_RETRANSCRIBE_SOURCE_GONE not in resp.text
 
     def test_export_srt(self, client, db, filestore):
         job = _create_completed_job(db, filestore)
