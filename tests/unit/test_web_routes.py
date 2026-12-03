@@ -12,6 +12,7 @@ from whisper_ui.core.models import Job, JobStatus, Segment, TranscriptResult
 from whisper_ui.ui import labels as ui_labels
 from whisper_ui.web.app import create_app
 from whisper_ui.web.deps import _format_relative_time, _format_time, make_content_disposition
+from whisper_ui.web.validation import MAX_NUM_SPEAKERS
 
 
 @pytest.fixture
@@ -1773,19 +1774,58 @@ class TestUploadRequestSizeLimit:
         assert resp.status_code == 302
         assert resp.headers["location"].startswith("/login")
 
-    def test_upload_page_explains_when_to_pick_auto_detect(self, client):
-        resp = client.get("/upload")
-        assert f'data-tip="{ui_labels.UPLOAD_LANGUAGE_HELP}"' in resp.text
-
-    def test_language_select_has_a_name_and_the_help_as_its_description(self, client):
-        # The tooltip text reaches screen readers only through the legend's CSS
-        # content, and the select had no accessible name of its own.
+    def test_language_options_say_when_to_pick_chinese_or_auto(self, client):
         html = client.get("/upload").text
-        select = re.search(r'<select name="language"[^>]*>', html).group(0)
-        assert f'aria-label="{ui_labels.UPLOAD_LANGUAGE}"' in select
-        assert 'aria-describedby="upload-language-help"' in select
-        assert f'<span id="upload-language-help" hidden>{ui_labels.UPLOAD_LANGUAGE_HELP}</span>' in html
-        assert html.count('aria-describedby="upload-language-help"') == 2
+
+        for code in ("zh", "auto"):
+            assert f">{ui_labels.UPLOAD_LANGUAGE_OPTIONS[code]}</option>" in html
+        assert "data-tip=" not in html
+
+    def test_language_select_is_named_by_a_visible_label(self, client):
+        html = client.get("/upload").text
+
+        assert '<label class="select-chip" for="upload-language">' in html
+        assert '<select id="upload-language" name="language">' in html
+
+    def test_upload_settings_are_labelled_checkboxes(self, client):
+        html = client.get("/upload").text
+
+        for name in ("enable_diarization", "convert_to_traditional", "llm_correction_enabled"):
+            assert re.search(rf'<label class="toggle-chip">\s*<input type="checkbox" name="{name}"', html)
+
+    def test_upload_page_has_no_scene_presets(self, client):
+        html = client.get("/upload").text
+
+        assert "applyPreset" not in html
+
+    def test_upload_page_states_why_a_setting_is_unavailable(self, client, app):
+        app.state.settings = app.state.settings.model_copy(update={"hf_token": "", "ollama_base_url": ""})
+
+        html = client.get("/upload").text
+
+        assert re.search(r'name="enable_diarization"[^>]*\sdisabled', html)
+        assert re.search(r'name="llm_correction_enabled"[^>]*\sdisabled', html)
+        assert ui_labels.UPLOAD_DIARIZATION_UNAVAILABLE in html
+        assert ui_labels.UPLOAD_LLM_CORRECTION_UNAVAILABLE in html
+
+    def test_upload_page_ties_each_unavailable_reason_to_its_setting(self, client, app):
+        app.state.settings = app.state.settings.model_copy(update={"hf_token": "", "ollama_base_url": ""})
+
+        html = client.get("/upload").text
+
+        for field, reason_id in (
+            ("enable_diarization", "diarization-unavailable"),
+            ("llm_correction_enabled", "llm-correction-unavailable"),
+        ):
+            assert re.search(rf'name="{field}"[^>]*aria-describedby="{reason_id}"', html)
+            assert f'id="{reason_id}"' in html
+
+    def test_speaker_count_offers_auto_and_every_allowed_count(self, client):
+        html = client.get("/upload").text
+
+        select = re.search(r'<select id="upload-num-speakers" name="num_speakers".*?</select>', html, re.S).group(0)
+        values = re.findall(r'<option value="(\d+)"', select)
+        assert values == [str(n) for n in range(MAX_NUM_SPEAKERS + 1)]
 
     def test_upload_page_exposes_both_caps_to_the_form(self, client, settings):
         resp = client.get("/upload")
