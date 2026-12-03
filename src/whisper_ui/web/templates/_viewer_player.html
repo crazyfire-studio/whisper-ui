@@ -5,7 +5,7 @@
    moves to the end of the page column and sticks above the bottom nav. #}
 <section class="player{% if not media_available %} is-static{% endif %}"
          aria-label="{{ labels.VIEWER_PLAYER if media_available else labels.VIEWER_TIMELINE_STATIC }}"
-         x-data="viewerPlayer({{ result.duration }})">
+         x-data="viewerPlayer({{ player_duration }})">
   {% if media_available %}
   {% if not media_is_video %}
   {# Native controls are the no-JavaScript fallback; the bar replaces them. #}
@@ -19,14 +19,14 @@
     <span class="contents" x-show="!playing">{{ icon_play("w-5 h-5") }}</span>
     <span class="contents" x-show="playing" x-cloak>{{ icon_pause("w-5 h-5") }}</span>
   </button>
-  <span class="player-time"><span x-text="formatTime(t)">{{ 0|format_time }}</span><span class="text-muted" x-text="'／' + formatTime(duration)">／{{ result.duration|format_time }}</span></span>
+  <span class="player-time"><span x-text="formatTime(t)">{{ 0|format_time }}</span><span class="text-muted" x-text="'／' + formatTime(duration)">／{{ player_duration|format_time }}</span></span>
   {% endif %}
 
   <div class="player-strip" role="slider" tabindex="0"
        aria-label="{{ labels.VIEWER_TIMELINE if media_available else labels.VIEWER_TIMELINE_STATIC }}"
        {#- Total and position follow the player's duration, which the media's
            metadata can correct, rounded alike so the position never passes it. #}
-       aria-valuemin="0" aria-valuemax="{{ result.duration|round|int }}" aria-valuenow="0"
+       aria-valuemin="0" aria-valuemax="{{ player_duration|round|int }}" aria-valuenow="0"
        :aria-valuemax="Math.round(duration)" :aria-valuenow="Math.min(Math.round(t), Math.round(duration))"
        :aria-valuetext="formatTime(t) + '／' + formatTime(duration)"
        @pointerdown="seekToPointer($event)" @keydown="seekByKey($event)">
