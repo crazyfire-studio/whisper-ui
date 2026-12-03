@@ -193,16 +193,18 @@ class JobDatabase:
         limit: int,
         offset: int = 0,
         owner_id: int | None = None,
+        oldest_first: bool = False,
     ) -> list[Job]:
-        """List jobs filtered by status and/or owner, newest first.
+        """List jobs filtered by status and/or owner, newest first unless ``oldest_first``.
 
         See :meth:`count_jobs` for the ``owner_id`` semantics — passing
         ``None`` returns rows for any owner (admin view).
         """
         clauses, params = _job_filter(status=status, owner_id=owner_id)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        order = "ASC" if oldest_first else "DESC"
         rows = self._conn.execute(
-            f"SELECT * FROM jobs{where} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            f"SELECT * FROM jobs{where} ORDER BY created_at {order} LIMIT ? OFFSET ?",
             (*params, limit, offset),
         ).fetchall()
         return [_row_to_job(r) for r in rows]

@@ -16,6 +16,13 @@ NAV_EXPAND_SIDEBAR = "展開側欄"
 DASHBOARD_RECENT_SECTION = "最近完成"
 DASHBOARD_HERO_IN_FLIGHT = "進行中"
 HOME_ATTENTION_TITLE = "需要處理 {count} 項"
+HOME_ACTIVE_COUNT = "{count} 項"
+HOME_LANE_TRANSCRIBE = "轉錄"
+HOME_LANE_IO = "下載與轉檔"
+HOME_QUEUED = "排隊中"
+HOME_QUEUED_COUNT = "{count} 個"
+HOME_QUEUED_MORE = "還有 {count} 個排隊中"
+HOME_PROCESSING_MORE = "還有 {count} 個處理中"
 HOME_ATTENTION_MORE = "還有 {count} 項"
 HOME_CHECK_TRANSCRIPT = "檢查逐字稿"
 HOME_SUMMARY = "摘要"
@@ -34,6 +41,8 @@ HOME_EMPTY = "轉錄完成的逐字稿會出現在這裡"
 WEEKDAYS: tuple[str, ...] = ("一", "二", "三", "四", "五", "六", "日")
 DASHBOARD_HERO_ETA = "預估剩餘約 {minutes} 分鐘"
 DASHBOARD_HERO_ETA_UNKNOWN = "進度持續更新中"
+# Read after each stage name for screen readers, by stage state.
+PROGRESS_STATES: dict[str, str] = {"done": "（完成）", "current": "（進行中 {percent}%）", "pending": ""}
 # Stages on a job's progress track, in pipeline order (web/progress_stages.py).
 PROGRESS_STAGE_LABELS: dict[str, str] = {
     "download": "下載",

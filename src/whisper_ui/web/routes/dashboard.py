@@ -20,18 +20,44 @@ router = APIRouter()
 _SUMMARY_DAYS = 7
 _ATTENTION_SHOWN = 3
 _RECENT_SHOWN = 5
+_RUNNING_SHOWN = 5
+_QUEUED_SHOWN = 3
+# Processing jobs in these stages run on the download and conversion workers;
+# the rest are in transcription, speaker separation or correction.
+_IO_STAGES = frozenset({"download", "convert"})
+
+
+def _lane(track) -> str:
+    """Name the lane of a processing job from the stage its track has reached."""
+    reached = next((s for s in track if s.state == "current"), None) or next(
+        (s for s in track if s.state == "pending"), None
+    )
+    return "io" if reached is not None and reached.key in _IO_STAGES else "transcribe"
 
 
 def _active_context(db, redis, settings, owner_id: int | None) -> dict:
-    processing = db.list_jobs_filtered(status=JobStatus.PROCESSING.value, limit=5, owner_id=owner_id)
-    queued = db.list_jobs_filtered(status=JobStatus.QUEUED.value, limit=5, owner_id=owner_id)
-    active_jobs = (processing + queued)[:5]
-    progress_data = RedisProgressReporter.get_progress_batch(redis, [job.id for job in active_jobs])
+    """Processing jobs split into lanes with their tracks, and the head of the queue."""
+    processing = db.list_jobs_filtered(status=JobStatus.PROCESSING.value, limit=_RUNNING_SHOWN, owner_id=owner_id)
+    queued = db.list_jobs_filtered(
+        status=JobStatus.QUEUED.value, limit=_QUEUED_SHOWN, owner_id=owner_id, oldest_first=True
+    )
+    progress_data = RedisProgressReporter.get_progress_batch(redis, [job.id for job in processing])
+    lanes: dict[str, list] = {"transcribe": [], "io": []}
     tracks = {}
-    for job in active_jobs:
+    for job in processing:
         reported = progress_data.get(job.id, {}).get("progress")
-        tracks[job.id] = progress_track(job, float(reported) if reported is not None else None, settings)
-    return {"active_jobs": active_jobs, "progress_data": progress_data, "progress_tracks": tracks}
+        progress = float(reported) if reported is not None else None
+        tracks[job.id] = progress_track(job, progress, settings)
+        lanes[_lane(tracks[job.id])].append((job, progress or 0.0))
+    return {
+        "active_jobs": processing + queued,
+        "lanes": lanes,
+        "progress_tracks": tracks,
+        "queued_jobs": queued,
+        # Counted separately: the lanes show at most _RUNNING_SHOWN jobs.
+        "processing_count": db.count_jobs(status=JobStatus.PROCESSING.value, owner_id=owner_id),
+        "queued_count": db.count_jobs(status=JobStatus.QUEUED.value, owner_id=owner_id),
+    }
 
 
 def _attention_context(db, owner_id: int | None) -> dict:

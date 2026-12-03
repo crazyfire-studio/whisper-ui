@@ -1,12 +1,11 @@
 """Visual regression for the design-alignment components (the UI realignment).
 
-Renders the compiled stylesheet in a headless browser and asserts the two
-visual cues that must not silently regress:
+Renders the compiled stylesheet in a headless browser and asserts the visual
+cues that must not silently regress:
 
 * the soft-alert left accent bar stays distinct from the alert surface — the
   non-color cue that pairs with the per-variant icon (see ``_alert.html``);
-* the dashboard hero surface stays distinct from a plain ``base-200`` card, so
-  the in-flight job remains the focal point.
+* a select chip shrinks with a narrow column instead of widening the page.
 
 Like ``test_contrast.py`` this reads *rendered* sRGB colors (OKLCH lightness is
 not a reliable proxy), so it is the objective oracle for these CSS tokens.
@@ -53,15 +52,6 @@ def test_alert_accent_bar_is_distinct_from_surface(page: Page, theme: str) -> No
     bar = _rgb(alert, "borderLeftColor")
     surface = _rgb(alert, "backgroundColor")
     assert bar != surface, f"{theme}: accent bar {bar} == surface {surface} (bar invisible)"
-
-
-@pytest.mark.parametrize("theme", ["light", "dark"])
-def test_dashboard_hero_surface_is_distinct_from_plain_card(page: Page, theme: str) -> None:
-    """The hero tint must read as different from a neutral base-200 card."""
-    page.goto(_HARNESS.resolve().as_uri())
-    hero = _rgb(page.locator(f"#hero-{theme}"), "backgroundColor")
-    plain = _rgb(page.locator(f"#card-{theme}"), "backgroundColor")
-    assert hero != plain, f"{theme}: hero {hero} == plain card {plain} (no tint)"
 
 
 def test_select_chip_shrinks_to_a_narrow_column(page: Page) -> None:

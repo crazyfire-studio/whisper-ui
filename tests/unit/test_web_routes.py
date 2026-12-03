@@ -224,7 +224,7 @@ class TestDashboardRoutes:
         assert 'hx-trigger="every 30s, refreshJobList from:body"' in resp.text
         assert 'hx-swap="morph:outerHTML"' in resp.text
 
-    def test_dashboard_stepper_shows_the_jobs_own_stages_from_its_progress(self, client, db):
+    def test_active_section_tracks_only_the_jobs_own_stages(self, client, db):
         job = Job(filename="meeting.m4a", status=JobStatus.PROCESSING, language="zh", enable_diarization=True)
         db.insert_job(job)
         # A message the old string matching would have read as the download stage.
@@ -232,12 +232,50 @@ class TestDashboardRoutes:
         with patch("whisper_ui.web.routes.dashboard.RedisProgressReporter.get_progress_batch", return_value=progress):
             html = client.get("/dashboard/active").text
 
-        labels = re.findall(r'<span class="stage__label">([^<]+)</span>', html)
-        current = re.findall(
-            r'aria-current="step">\s*<span class="stage__dot">.*?<span class="stage__label">([^<]+)<', html, re.S
+        labels = re.search(r'<div class="track-labels".*?</div>', html, re.S).group(0)
+        names = [name.strip() for name in re.findall(r">(?:<svg.*?</svg>)?([^<>]+)</span>", labels, re.S)]
+        assert names == ["轉檔", "轉錄", "說話者"]
+        assert '<span class="is-current">轉錄' in labels
+
+    def test_active_section_puts_jobs_in_lanes_by_stage(self, client, db):
+        downloading = Job(filename="talk", status=JobStatus.PROCESSING, source_url="https://youtu.be/dQw4w9WgXcQ")
+        transcribing = Job(filename="meeting.m4a", status=JobStatus.PROCESSING)
+        db.insert_job(downloading)
+        db.insert_job(transcribing)
+        progress = {downloading.id: {"progress": "0.1"}, transcribing.id: {"progress": "0.5"}}
+        with patch("whisper_ui.web.routes.dashboard.RedisProgressReporter.get_progress_batch", return_value=progress):
+            html = client.get("/dashboard/active").text
+
+        io_lane = html.index(ui_labels.HOME_LANE_IO)
+        assert (
+            html.index(f'id="dashboard-active-{transcribing.id}"')
+            < io_lane
+            < html.index(f'id="dashboard-active-{downloading.id}"')
         )
-        assert labels == ["轉檔", "轉錄", "說話者"]
-        assert current == ["轉錄"]
+
+    def test_active_section_counts_every_running_job_beyond_the_ones_it_shows(self, client, db):
+        for i in range(7):
+            db.insert_job(Job(filename=f"run-{i}.m4a", status=JobStatus.PROCESSING))
+
+        html = client.get("/dashboard/active").text
+
+        assert ui_labels.HOME_ACTIVE_COUNT.format(count=7) in html
+        assert html.count('id="dashboard-active-') == 5
+        assert ui_labels.HOME_PROCESSING_MORE.format(count=2) in html
+        assert 'href="/jobs?status=processing"' in html
+
+    def test_active_section_lists_the_oldest_queued_jobs_first(self, client, db):
+        for name, created in [("third", "2026-12-02T03"), ("first", "2026-12-02T01"), ("second", "2026-12-02T02")]:
+            job = Job(filename=name, status=JobStatus.QUEUED)
+            job.created_at = f"{created}:00:00+00:00"
+            db.insert_job(job)
+        db.insert_job(Job(filename="fourth", status=JobStatus.QUEUED))
+
+        html = client.get("/dashboard/active").text
+
+        queue = re.search(r"<ol class=\"flex flex-col gap-1\">.*?</ol>", html, re.S).group(0)
+        assert re.findall(r'title="([^"]+)"', queue) == ["first", "second", "third"]
+        assert ui_labels.HOME_QUEUED_MORE.format(count=1) in html
 
     def test_dashboard_active_fragment_switches_to_fast_trigger(self, client, db):
         """Fragment requested while a job is active must return the fast

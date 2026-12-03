@@ -822,6 +822,16 @@ def test_quality_warnings_since_with_owner_counts_only_that_users_jobs(db: JobDa
     assert len(db.list_quality_warnings_since(since, limit=10, owner_id=1)) == 1
 
 
+def test_list_jobs_filtered_oldest_first_reverses_the_order(db: JobDatabase):
+    for name, created in [("b", "2026-12-02T02:00:00+00:00"), ("a", "2026-12-02T01:00:00+00:00")]:
+        job = Job(filename=name, filepath=f"/tmp/{name}.mp3")
+        job.created_at = created
+        db.insert_job(job)
+
+    assert [j.filename for j in db.list_jobs_filtered(limit=10)] == ["b", "a"]
+    assert [j.filename for j in db.list_jobs_filtered(limit=10, oldest_first=True)] == ["a", "b"]
+
+
 def test_has_active_jobs_with_owner(db: JobDatabase):
     user_queued = Job(filename="a.mp3", filepath="/tmp/a.mp3", owner_id=1)
     user_queued.status = JobStatus.QUEUED
