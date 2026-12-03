@@ -1,4 +1,4 @@
-"""Template context for the new-transcription composer on the home page."""
+"""Template context for the new-transcription composer and the re-transcribe dialog."""
 
 from __future__ import annotations
 
@@ -36,5 +36,16 @@ def composer_context(settings: Settings, mode: str) -> dict:
         "max_upload_size": settings.max_upload_size,
         "max_upload_request_size": settings.max_upload_request_size,
         "multipart_headroom": MULTIPART_HEADROOM_BYTES,
+        "max_num_speakers": MAX_NUM_SPEAKERS,
+    }
+
+
+def retranscribe_context(settings: Settings) -> dict:
+    """Return what ``_retranscribe_dialog.html`` needs: the choices and what this deployment can run."""
+    return {
+        "supported_languages": LANGUAGE_CHOICES,
+        "whisper_models": WHISPER_MODELS,
+        "diarization_available": settings.diarization_available,
+        "llm_correction_available": settings.llm_correction_available,
         "max_num_speakers": MAX_NUM_SPEAKERS,
     }

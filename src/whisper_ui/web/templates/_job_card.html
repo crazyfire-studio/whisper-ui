@@ -1,4 +1,5 @@
 {# Reusable job card fragment — expects `job` and `progress_data` in context #}
+{% from "_retranscribe_event.html" import open_retranscribe %}
 <div class="flex items-center justify-between gap-2">
   {% if job.status.value in ('completed', 'failed') %}
   <label class="cursor-pointer flex-shrink-0 inline-flex items-center"
@@ -74,15 +75,7 @@
        modal dependency into the admin page. #}
     {% if not admin_view %}
     <button class="btn btn-ghost btn-xs"
-            @click="$dispatch('open-retranscribe', {
-              jobId: '{{ job.id }}',
-              language: '{{ job.language }}',
-              model: '{{ job.model_name }}',
-              numSpeakers: {{ job.num_speakers or 0 }},
-              diarization: {{ job.enable_diarization|tojson }},
-              traditional: {{ job.convert_to_traditional|tojson }},
-              llm: {{ job.llm_correction_enabled|tojson }}
-            })">{{ labels.JOBS_RE_TRANSCRIBE }}</button>
+            @click="{{ open_retranscribe(job) }}">{{ labels.JOBS_RE_TRANSCRIBE }}</button>
     {% endif %}
     {% endif %}
 

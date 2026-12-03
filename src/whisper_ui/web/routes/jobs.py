@@ -12,11 +12,12 @@ from fastapi.responses import HTMLResponse, Response
 from markupsafe import escape
 
 from whisper_ui.core.constants import DEFAULT_JOBS_PER_PAGE, MAX_BULK_ACTION_IDS
-from whisper_ui.core.languages import DEFAULT_WHISPER_MODEL, LANGUAGE_CHOICES, WHISPER_MODELS
+from whisper_ui.core.languages import DEFAULT_WHISPER_MODEL
 from whisper_ui.core.models import Job, JobStatus
 from whisper_ui.ui import labels as ui_labels
 from whisper_ui.web.auth import owner_filter
 from whisper_ui.web.batch_zip import create_batch_zip
+from whisper_ui.web.composer import retranscribe_context
 from whisper_ui.web.deps import (
     CurrentUserDep,
     DbDep,
@@ -123,15 +124,8 @@ async def jobs_page(
     owner_id = owner_filter(user)
     ctx = build_list_context(db, redis, filestore, status, page, owner_id)
     ctx["active_page"] = "jobs"
-    # The re-transcribe modal (full page only, not the /jobs/list fragment)
-    # reuses the upload form's option choices.
-    ctx["supported_languages"] = LANGUAGE_CHOICES
-    ctx["whisper_models"] = WHISPER_MODELS
-    # Pass only the derived availability flags the template needs, not the
-    # whole Settings object, so a future sensitive field can never leak into
-    # the rendered HTML by accident.
-    ctx["diarization_available"] = settings.diarization_available
-    ctx["llm_correction_available"] = settings.llm_correction_available
+    # The re-transcribe dialog is on the full page only, not the /jobs/list fragment.
+    ctx.update(retranscribe_context(settings))
     return templates.TemplateResponse(request=request, name="jobs.html", context=ctx)
 
 

@@ -1,0 +1,13 @@
+{# Macro-only file: the Alpine expression that opens the re-transcribe dialog
+   (_retranscribe_dialog.html) pre-filled from `job`. #}
+{% macro open_retranscribe(job) -%}
+$dispatch('open-retranscribe', {
+  jobId: '{{ job.id }}',
+  language: '{{ job.language }}',
+  model: '{{ job.model_name }}',
+  numSpeakers: {{ job.num_speakers or 0 }},
+  diarization: {{ job.enable_diarization|tojson }},
+  traditional: {{ job.convert_to_traditional|tojson }},
+  llm: {{ job.llm_correction_enabled|tojson }}
+})
+{%- endmacro %}
