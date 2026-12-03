@@ -40,7 +40,7 @@ def _attention_context(db, owner_id: int | None) -> dict:
     since = datetime.combine(first_day, time.min, tzinfo=DISPLAY_TIMEZONE).astimezone(UTC).isoformat()
     failed_count = db.count_jobs(status=JobStatus.FAILED.value, owner_id=owner_id)
     warned_count = db.count_quality_warnings_since(since, owner_id=owner_id)
-    failed = db.list_jobs_filtered(status=JobStatus.FAILED.value, limit=_ATTENTION_SHOWN, owner_id=owner_id)
+    failed = db.list_recently_finished(status=JobStatus.FAILED.value, limit=_ATTENTION_SHOWN, owner_id=owner_id)
     warned = db.list_quality_warnings_since(since, limit=_ATTENTION_SHOWN, owner_id=owner_id)
     return {
         "attention_items": (failed + warned)[:_ATTENTION_SHOWN],
