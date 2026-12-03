@@ -49,6 +49,12 @@
     </section>
     <!-- A select chip whose longest option is wider than a phone column must
          shrink with it instead of widening the page. -->
+    <!-- Timeline turns (_viewer_player.html): a speaker's and a speakerless one. -->
+    <div class="player-strip">
+      <span id="turn-speaker" class="player-turn speaker-1" style="left: 0; width: 40%"></span>
+      <span id="turn-plain" class="player-turn" style="left: 50%; width: 40%"></span>
+    </div>
+    <span id="speaker-1-color" class="speaker-1">speaker</span>
     <!-- An element Alpine has not initialized yet (no Alpine on this page). -->
     <p id="cloaked" x-cloak>cloaked</p>
     <!-- Transcript actions with an open popover (_menu.html, _viewer_head.html). -->

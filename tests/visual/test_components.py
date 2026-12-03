@@ -7,7 +7,9 @@ cues that must not silently regress:
   non-color cue that pairs with the per-variant icon (see ``_alert.html``);
 * a select chip shrinks with a narrow column instead of widening the page;
 * x-cloak hides an element until Alpine starts;
-* a popover spans the action row on phones and hangs off its button from md.
+* a popover spans the action row on phones and hangs off its button from md;
+* a timeline turn takes its speaker's color, and a speakerless one stays
+  visible against the strip.
 
 Like ``test_contrast.py`` this reads *rendered* sRGB colors (OKLCH lightness is
 not a reliable proxy), so it is the objective oracle for these CSS tokens.
@@ -84,6 +86,13 @@ def test_popover_hangs_off_its_button_from_md(page: Page) -> None:
     wrap = page.locator("#popover-wrap").bounding_box()
     popover = page.locator("#open-popover").bounding_box()
     assert abs((popover["x"] + popover["width"]) - (wrap["x"] + wrap["width"])) <= 1
+
+
+def test_timeline_turns_take_their_speakers_color(page: Page) -> None:
+    page.goto(_HARNESS.resolve().as_uri())
+    assert _rgb(page.locator("#turn-speaker"), "backgroundColor") == _rgb(page.locator("#speaker-1-color"), "color")
+    strip = _rgb(page.locator(".player-strip"), "backgroundColor")
+    assert _rgb(page.locator("#turn-plain"), "backgroundColor") != strip
 
 
 def test_a_file_picker_is_focusable_and_shows_its_focus_on_the_label(page: Page) -> None:

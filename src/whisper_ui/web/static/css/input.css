@@ -401,6 +401,39 @@ a.chip:hover {
   @apply grid size-12 place-items-center rounded-full bg-base-200 text-muted;
 }
 
+/* Transcript player bar (_viewer_player.html). From md it sticks to the top;
+   on phones it goes to the end of the page column and sticks above the
+   bottom nav, with the timeline on its own row. */
+.player {
+  @apply sticky top-0 z-20 grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-3 rounded-box border border-line bg-base-100 px-4 py-3 shadow-sm;
+  @apply max-md:order-last max-md:top-auto max-md:bottom-16 max-md:-mx-4 max-md:grid-cols-[auto_minmax(0,1fr)_auto] max-md:rounded-none max-md:border-x-0;
+}
+.player.is-static {
+  @apply static grid-cols-1 max-md:order-none max-md:mx-0 max-md:grid-cols-1 max-md:rounded-box max-md:border-x;
+}
+.player-play {
+  @apply grid size-11 place-items-center rounded-full bg-primary text-primary-content hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary;
+}
+.player-time {
+  @apply whitespace-nowrap text-sm tabular-nums;
+}
+.player-strip {
+  @apply relative h-7 cursor-pointer touch-none rounded-field bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary max-md:col-span-full max-md:-order-1;
+}
+.player.is-static .player-strip {
+  @apply max-md:order-none;
+}
+/* Turns take their speaker's color class; without speakers they stay neutral. */
+.player-turn {
+  @apply absolute inset-y-1 rounded-xs bg-current text-line-strong;
+}
+.player-head {
+  @apply pointer-events-none absolute -inset-y-1 -ml-px w-0.5 rounded-full bg-base-content;
+}
+.player-tools {
+  @apply flex items-center gap-1;
+}
+
 /* Speaker colors for viewer. Values live in the daisyUI theme blocks
    (--speaker-N) so they track the theme — including prefers-dark before
    data-theme is set, and nested [data-theme] subtrees — automatically. */

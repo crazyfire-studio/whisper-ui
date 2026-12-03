@@ -1533,6 +1533,87 @@ class TestViewerRoutes:
         assert f'href="/viewer/{job.id}/media"' in resp.text
         assert ui_labels.VIEWER_MEDIA_VIDEO in resp.text
 
+    def test_viewer_player_plays_the_media_with_a_speaker_timeline(self, client, db, filestore):
+        segments = [
+            Segment(start=0.0, end=4.0, text="a", speaker="SPEAKER_00"),
+            Segment(start=4.0, end=8.0, text="b", speaker="SPEAKER_01"),
+        ]
+        job = _create_transcript(db, filestore, segments)
+        media = filestore.prepare_upload_path(job.id, "audio.m4a")
+        media.write_bytes(b"fake m4a")
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert 'x-data="viewerPlayer(8.0)"' in resp.text
+        assert '<audio id="media-player"' in resp.text
+        assert f'aria-label="{ui_labels.VIEWER_PLAY}"' in resp.text
+        assert 'role="slider"' in resp.text
+        assert resp.text.count('class="player-turn speaker-') == 2
+        assert ui_labels.VIEWER_MEDIA_GONE not in resp.text
+
+    def test_viewer_timeline_reports_the_players_duration_to_screen_readers(self, client, db, filestore):
+        """The media's metadata can correct the duration, so the total and the
+        slider's range follow the player and the position stays within it."""
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=7.6, text="a")])
+        _give_media(filestore, job)
+
+        html = client.get(f"/viewer/{job.id}").text
+
+        assert 'aria-valuemax="8"' in html
+        assert ':aria-valuemax="Math.round(duration)"' in html
+        assert ':aria-valuenow="Math.min(Math.round(t), Math.round(duration))"' in html
+        assert '+ formatTime(duration)">' in html
+
+    @pytest.mark.parametrize("with_media", [True, False])
+    def test_viewer_timeline_uses_the_last_segment_when_no_duration_was_recorded(
+        self, client, db, filestore, with_media
+    ):
+        """preprocess stores a duration of 0 when probing the audio fails; the
+        strip, total and player still need a scale, with or without media."""
+        result = TranscriptResult(
+            segments=[Segment(start=0.0, end=3.0, text="a", speaker="A"), Segment(start=4.0, end=7.6, text="b")],
+            language="zh",
+            duration=0.0,
+        )
+        job = Job(filename="talk.mp3", status=JobStatus.COMPLETED, language="zh")
+        job.result_path = str(filestore.save_result(job.id, result))
+        db.insert_job(job)
+        if with_media:
+            _give_media(filestore, job)
+
+        html = client.get(f"/viewer/{job.id}").text
+
+        assert 'x-data="viewerPlayer(7.6)"' in html
+        assert 'aria-valuemax="8"' in html
+        assert html.count('class="player-turn') == 2
+
+    def test_viewer_without_media_keeps_the_timeline_to_jump_through_the_text(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=4.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert ui_labels.VIEWER_MEDIA_GONE in resp.text
+        assert 'class="player is-static"' in resp.text
+        assert f'aria-label="{ui_labels.VIEWER_TIMELINE_STATIC}"' in resp.text
+        assert "media-player" not in resp.text.split('class="player is-static"')[1].split("</section>")[0]
+
+    def test_viewer_store_registers_when_alpine_has_already_started(self, client, db, filestore):
+        """An htmx history restore re-runs the page script after alpine:init has fired."""
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert "document.addEventListener('alpine:init', registerViewerStore);" in resp.text
+        assert "if (window.Alpine) registerViewerStore();" in resp.text
+
+    def test_viewer_space_shortcut_leaves_a_focused_button_alone(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        shortcut_line = next(line for line in resp.text.splitlines() if "togglePlayPause();" in line)
+        assert "tag !== 'BUTTON'" in shortcut_line
+
     def test_viewer_header_lists_the_transcripts_facts(self, client, db, filestore):
         segments = [
             Segment(start=0.0, end=1.0, text="a", speaker="SPEAKER_00"),
