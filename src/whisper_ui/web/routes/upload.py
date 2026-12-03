@@ -136,7 +136,8 @@ async def _stream_to_file(upload: UploadFile, dest: Path, max_size: int) -> bool
     return True
 
 
-_UPLOAD_TABS = frozenset({"files", "folder", "url"})
+# A "folder" mode from older links falls back to files, which now also takes folders.
+_UPLOAD_TABS = frozenset({"files", "url"})
 
 
 @router.get("/upload", response_class=HTMLResponse)
