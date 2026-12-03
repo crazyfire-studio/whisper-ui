@@ -251,12 +251,17 @@ window.viewerPlayer = function(duration) {
       var media = document.getElementById('media-player');
       if (!media) return;
       var self = this;
+      var readDuration = function() {
+        if (isFinite(media.duration) && media.duration > 0) self.duration = media.duration;
+      };
+      // Alpine starts once the page is parsed, and by then the media may
+      // already have its metadata, or be playing: read that first.
+      readDuration();
+      this.playing = !media.paused;
       media.addEventListener('timeupdate', function() { self.t = media.currentTime; });
       media.addEventListener('play', function() { self.playing = true; });
       media.addEventListener('pause', function() { self.playing = false; });
-      media.addEventListener('loadedmetadata', function() {
-        if (isFinite(media.duration) && media.duration > 0) self.duration = media.duration;
-      });
+      media.addEventListener('durationchange', readDuration);
     },
     toggle() {
       var media = document.getElementById('media-player');
