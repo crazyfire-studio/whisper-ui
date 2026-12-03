@@ -335,6 +335,22 @@ class TestDashboardRoutes:
         assert ui_labels.HOME_ATTENTION_TITLE.format(count=1) in html
         assert re.search(r'hx-post="/jobs/[0-9a-f]+/retry"', html)
 
+    def test_attention_shows_the_latest_failures_first(self, client, db):
+        """A job submitted first that failed last must not hide behind three
+        failures submitted after it."""
+        late = Job(filename="late.m4a", status=JobStatus.FAILED, error="boom")
+        late.created_at, late.updated_at = "2026-12-01T00:00:00+00:00", "2026-12-01T05:00:00+00:00"
+        db.insert_job(late)
+        for i in range(3):
+            early = Job(filename=f"early-{i}.m4a", status=JobStatus.FAILED, error="boom")
+            early.created_at, early.updated_at = f"2026-12-01T01:0{i}:00+00:00", f"2026-12-01T02:0{i}:00+00:00"
+            db.insert_job(early)
+
+        html = client.get("/").text
+
+        attention = html[html.index('<div id="home-attention"') : html.index('id="composer-title"')]
+        assert re.findall(r'hx-post="/jobs/([0-9a-f]+)/retry"', attention)[0] == late.id
+
     def test_home_flags_only_recent_quality_warnings(self, client, db):
         recent = Job(filename="new.wav", status=JobStatus.COMPLETED, quality_warning="38% 重複")
         old = Job(filename="old.wav", status=JobStatus.COMPLETED, quality_warning="41% 重複")
@@ -417,6 +433,22 @@ class TestDashboardRoutes:
         recent = html[html.index('<div id="home-recent"') :]
         assert recent.startswith('<div id="home-recent" class="contents" hx-swap-oob="morph">')
         assert f'href="/viewer/{job.id}"' in recent
+
+    def test_recent_leads_with_the_latest_to_finish(self, client, db):
+        """A long job submitted first and finished last still shows, ahead of
+        five shorter ones submitted after it that filled the list."""
+        long_job = Job(filename="long.m4a", status=JobStatus.COMPLETED)
+        long_job.created_at, long_job.updated_at = "2026-12-01T00:00:00+00:00", "2026-12-01T05:00:00+00:00"
+        db.insert_job(long_job)
+        for i in range(5):
+            short = Job(filename=f"short-{i}.m4a", status=JobStatus.COMPLETED)
+            short.created_at, short.updated_at = f"2026-12-01T01:0{i}:00+00:00", f"2026-12-01T02:0{i}:00+00:00"
+            db.insert_job(short)
+
+        html = client.get("/").text
+
+        recent = html[html.index('<div id="home-recent"') :]
+        assert re.findall(r'href="/viewer/([0-9a-f]+)"', recent)[0] == long_job.id
 
     def test_the_empty_state_leaves_with_the_first_job(self, client, db):
         assert ui_labels.HOME_EMPTY in client.get("/").text
@@ -1653,6 +1685,29 @@ class TestViewerRoutes:
         assert ':aria-valuemax="Math.round(duration)"' in html
         assert ':aria-valuenow="Math.min(Math.round(t), Math.round(duration))"' in html
         assert '+ formatTime(duration)">' in html
+
+    @pytest.mark.parametrize("with_media", [True, False])
+    def test_viewer_timeline_uses_the_last_segment_when_no_duration_was_recorded(
+        self, client, db, filestore, with_media
+    ):
+        """preprocess stores a duration of 0 when probing the audio fails; the
+        strip, total and player still need a scale, with or without media."""
+        result = TranscriptResult(
+            segments=[Segment(start=0.0, end=3.0, text="a", speaker="A"), Segment(start=4.0, end=7.6, text="b")],
+            language="zh",
+            duration=0.0,
+        )
+        job = Job(filename="talk.mp3", status=JobStatus.COMPLETED, language="zh")
+        job.result_path = str(filestore.save_result(job.id, result))
+        db.insert_job(job)
+        if with_media:
+            _give_media(filestore, job)
+
+        html = client.get(f"/viewer/{job.id}").text
+
+        assert 'x-data="viewerPlayer(7.6)"' in html
+        assert 'aria-valuemax="8"' in html
+        assert html.count('class="player-turn') == 2
 
     def test_viewer_without_media_keeps_the_timeline_to_jump_through_the_text(self, client, db, filestore):
         job = _create_transcript(db, filestore, [Segment(start=0.0, end=4.0, text="a")])
