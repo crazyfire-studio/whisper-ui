@@ -5,7 +5,7 @@
 
 {% block content %}
 <h1 class="text-2xl font-medium mb-2">{{ labels.ADMIN_USERS_HEADER }}</h1>
-<p class="text-sm opacity-60 mb-6">{{ labels.ADMIN_USERS_DESCRIPTION }}</p>
+<p class="text-sm text-muted mb-6">{{ labels.ADMIN_USERS_DESCRIPTION }}</p>
 
 {% if error_message %}
 {{ alert('error', error_message, 'mb-4') }}
@@ -64,7 +64,7 @@
             <span class="badge badge-warning">{{ labels.ADMIN_USER_STATUS_INACTIVE }}</span>
             {% endif %}
           </td>
-          <td class="text-xs opacity-70">{{ user.created_at[:TIMESTAMP_DISPLAY_LENGTH] }}</td>
+          <td class="text-xs text-muted">{{ user.created_at[:TIMESTAMP_DISPLAY_LENGTH] }}</td>
           <td class="text-right tabular-nums">{{ job_counts.get(user.id, 0) }}</td>
           <td class="text-right">
             {% if user.id != current_admin_id %}

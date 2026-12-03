@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+from datetime import timedelta, timezone
+
+# Calendar days for the dashboard's daily figures. Taiwan has no daylight
+# saving, so a fixed offset is exact and needs no tzdata in the slim images.
+DISPLAY_TIMEZONE = timezone(timedelta(hours=8), name="Asia/Taipei")
+
 # String truncation lengths
 ERROR_MAX_LENGTH = 1000
 ERROR_DISPLAY_LENGTH = 200
@@ -98,7 +104,7 @@ YT_DLP_TRANSIENT_MARKERS = (
 # yt-dlp without re-reading its error strings is how a heuristic like this
 # rots unnoticed, so test_markers_are_bound_to_the_installed_yt_dlp fails until
 # someone re-checks and moves this forward in the same commit.
-YT_DLP_MARKERS_VERIFIED_AGAINST = "2026.10.26"
+YT_DLP_MARKERS_VERIFIED_AGAINST = "2026.11.23"
 
 # Ceiling on the downloaded video track's height. The pipeline only needs the
 # audio; the video track is kept so the viewer can play back the original

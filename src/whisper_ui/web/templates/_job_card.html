@@ -11,8 +11,8 @@
   {% endif %}
   <strong class="truncate flex-1 min-w-0 text-sm">{{ job.filename }}</strong>
   <span class="badge badge-sm gap-1
-    {% if job.status.value == 'queued' %}badge-info
-    {% elif job.status.value == 'processing' %}badge-warning
+    {% if job.status.value == 'queued' %}badge-ghost
+    {% elif job.status.value == 'processing' %}badge-info
     {% elif job.status.value == 'completed' %}badge-success
     {% elif job.status.value == 'failed' %}badge-error
     {% else %}badge-ghost{% endif %}">
@@ -26,13 +26,13 @@
 {% if job.source_url %}
 <div class="mt-1">
   <a href="{{ job.source_url }}" target="_blank" rel="noopener noreferrer"
-     class="text-xs opacity-40 hover:opacity-70 truncate block link" title="{{ job.source_url }}"
+     class="text-xs text-muted hover:text-base-content truncate block link" title="{{ job.source_url }}"
      @click.stop>{{ job.source_url[:60] }}{% if job.source_url|length > 60 %}...{% endif %}</a>
 </div>
 {% endif %}
 
 <div class="flex items-center justify-between gap-2 mt-1">
-  <span class="text-xs opacity-50">
+  <span class="text-xs text-muted">
     {# owner_usernames is only passed on the admin jobs view, so this badge
        is invisible on the user-facing /jobs page. Legacy NULL-owner jobs and
        deleted owners fall back to the "no owner" label. #}
@@ -116,7 +116,7 @@
 {% set progress_msg = pd.get('message', labels.JOBS_WAITING) %}
 <div class="mt-2">
   <progress class="progress progress-primary w-full h-2" value="{{ (progress_val * 100)|int }}" max="100"></progress>
-  <div class="flex justify-between text-xs opacity-50 mt-0.5">
+  <div class="flex justify-between text-xs text-muted mt-0.5">
     <span>{{ progress_msg }}</span>
     <span>{{ (progress_val * 100)|int }}%</span>
   </div>
@@ -128,7 +128,7 @@
 {% endif %}
 
 {% if job.status.value == 'completed' and job.quality_warning %}
-<p class="text-xs text-warning mt-1">
+<p class="text-xs text-warning-text mt-1">
   <span class="badge badge-warning badge-xs align-middle">{{ labels.JOBS_QUALITY_WARNING_BADGE }}</span>
   {{ job.quality_warning[:200] }}
 </p>

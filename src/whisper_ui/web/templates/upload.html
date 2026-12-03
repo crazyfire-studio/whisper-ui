@@ -1,11 +1,9 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon_upload, icon_folder_open, icon_link, icon_x %}
+{% from "_icons.html" import icon_upload, icon_folder_open, icon_link, icon_x, icon_file_audio, icon_check, icon_languages, icon_users, icon_type, icon_spell_check, icon_sliders, icon_chevron_down %}
 {% from "_alert.html" import alert %}
 
 {% block content %}
-<h1 class="text-2xl font-medium mb-2">{{ labels.UPLOAD_HEADER }}</h1>
-<p class="text-sm opacity-60 mb-1">{{ labels.UPLOAD_DESCRIPTION }}</p>
-<p class="text-xs opacity-40 mb-6">{{ labels.UPLOAD_SUPPORTED_FORMATS.format(formats=supported_extensions|join(', ')) }}</p>
+<h1 class="text-2xl font-medium mb-6">{{ labels.UPLOAD_HEADER }}</h1>
 
 {% set error = request.query_params.get('error', '') %}
 {% if error %}
@@ -59,284 +57,176 @@
       @htmx:config-request="if (tab === 'url') { $event.detail.path = '/upload/url' }"
       @htmx:xhr:progress.window="onProgress($event)"
       @htmx:before-request="if (!sizesOk()) { $event.preventDefault(); return; } uploading = true"
-      @htmx:after-request="uploading = false; progress = 0"
-      @input="markCustomised($event)"
-      @change="markCustomised($event)">
+      @htmx:after-request="uploading = false; progress = 0">
 
   <div id="upload-feedback"></div>
 
-  {# Scene presets — one-tap configure of the basic + advanced controls. #}
-  <section class="mb-6" aria-label="{{ labels.UPLOAD_PRESET_SECTION }}">
-    <div class="flex items-center justify-between mb-2">
-      <h2 class="text-sm font-medium opacity-80">{{ labels.UPLOAD_PRESET_SECTION }}</h2>
-      <span class="text-xs opacity-60"
-            x-show="activePreset === null && presetsTouched"
-            x-cloak>{{ labels.UPLOAD_PRESET_CUSTOM }}</span>
-    </div>
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-      <button type="button"
-              class="card bg-base-200 border text-left transition-colors hover:bg-base-300 focus-visible:border-primary card-hover-lift"
-              :class="activePreset === 'meeting' ? 'border-primary' : 'border-line'"
-              :aria-pressed="(activePreset === 'meeting').toString()"
-              @click="applyPreset('meeting')">
-        <div class="card-body p-3">
-          <div class="text-sm font-medium">{{ labels.UPLOAD_PRESET_MEETING }}</div>
-          <div class="text-xs opacity-60">{{ labels.UPLOAD_PRESET_MEETING_DESC }}</div>
-        </div>
-      </button>
-      <button type="button"
-              class="card bg-base-200 border text-left transition-colors hover:bg-base-300 focus-visible:border-primary card-hover-lift"
-              :class="activePreset === 'podcast' ? 'border-primary' : 'border-line'"
-              :aria-pressed="(activePreset === 'podcast').toString()"
-              @click="applyPreset('podcast')">
-        <div class="card-body p-3">
-          <div class="text-sm font-medium">{{ labels.UPLOAD_PRESET_PODCAST }}</div>
-          <div class="text-xs opacity-60">{{ labels.UPLOAD_PRESET_PODCAST_DESC }}</div>
-        </div>
-      </button>
-      <button type="button"
-              class="card bg-base-200 border text-left transition-colors hover:bg-base-300 focus-visible:border-primary card-hover-lift"
-              :class="activePreset === 'interview' ? 'border-primary' : 'border-line'"
-              :aria-pressed="(activePreset === 'interview').toString()"
-              @click="applyPreset('interview')">
-        <div class="card-body p-3">
-          <div class="text-sm font-medium">{{ labels.UPLOAD_PRESET_INTERVIEW }}</div>
-          <div class="text-xs opacity-60">{{ labels.UPLOAD_PRESET_INTERVIEW_DESC }}</div>
-        </div>
-      </button>
-      <button type="button"
-              class="card bg-base-200 border text-left transition-colors hover:bg-base-300 focus-visible:border-primary card-hover-lift"
-              :class="activePreset === 'lecture' ? 'border-primary' : 'border-line'"
-              :aria-pressed="(activePreset === 'lecture').toString()"
-              @click="applyPreset('lecture')">
-        <div class="card-body p-3">
-          <div class="text-sm font-medium">{{ labels.UPLOAD_PRESET_LECTURE }}</div>
-          <div class="text-xs opacity-60">{{ labels.UPLOAD_PRESET_LECTURE_DESC }}</div>
-        </div>
-      </button>
-    </div>
-  </section>
-
-  {# Upload progress overlay #}
-  <template x-if="uploading">
-    <div class="fixed inset-0 bg-base-100/80 z-50 flex items-center justify-center">
-      <div class="card bg-base-100 border border-line shadow-lg w-80">
-        <div class="card-body items-center text-center p-6">
-          <span class="loading loading-spinner loading-lg text-primary mb-2"></span>
-          <progress class="progress progress-primary w-full" :value="progress" max="100"></progress>
-          <p class="text-sm mt-2" x-text="Math.round(progress) + '% — {{ labels.UPLOAD_UPLOADING }}'"></p>
-        </div>
-      </div>
-    </div>
-  </template>
-
-  {# Source selection tabs — pill style #}
-  <div role="tablist" class="tabs tabs-box mb-6 inline-flex" aria-label="{{ labels.UPLOAD_MODE_GROUP }}">
-    <button type="button" role="tab" class="tab gap-2"
-            :class="{ 'tab-active': tab === 'files' }"
-            :aria-selected="tab === 'files' ? 'true' : 'false'"
-            @click="tab = 'files'">
-      {{ icon_upload("w-4 h-4") }}
-      {{ labels.UPLOAD_TAB_FILES }}
+  {# Source: files and whole folders share one drop zone and one file input,
+     so a folder's audio lands in the same list as single files. #}
+  <div class="flex flex-wrap items-center gap-2 mb-4 p-1 rounded-box bg-base-200 border border-line w-fit" role="group" aria-label="{{ labels.UPLOAD_MODE_GROUP }}">
+    <button type="button" class="btn btn-sm gap-2" :class="tab === 'files' ? 'bg-base-100 shadow-sm' : 'btn-ghost text-muted'"
+            :aria-pressed="(tab === 'files').toString()" @click="tab = 'files'" :disabled="uploading">
+      {{ icon_upload("w-4 h-4") }}{{ labels.UPLOAD_TAB_FILES }}
     </button>
-    <button type="button" role="tab" class="tab gap-2"
-            :class="{ 'tab-active': tab === 'folder' }"
-            :aria-selected="tab === 'folder' ? 'true' : 'false'"
-            @click="tab = 'folder'">
-      {{ icon_folder_open("w-4 h-4") }}
-      {{ labels.UPLOAD_TAB_FOLDER }}
-    </button>
-    <button type="button" role="tab" class="tab gap-2"
-            :class="{ 'tab-active': tab === 'url' }"
-            :aria-selected="tab === 'url' ? 'true' : 'false'"
-            @click="tab = 'url'">
-      {{ icon_link("w-4 h-4") }}
-      {{ labels.UPLOAD_TAB_URL }}
+    <button type="button" class="btn btn-sm gap-2" :class="tab === 'url' ? 'bg-base-100 shadow-sm' : 'btn-ghost text-muted'"
+            :aria-pressed="(tab === 'url').toString()" @click="tab = 'url'" :disabled="uploading">
+      {{ icon_link("w-4 h-4") }}{{ labels.UPLOAD_TAB_URL }}
     </button>
   </div>
 
-  {# Files tab #}
-  <div x-show="tab === 'files'" x-transition.opacity>
-    <div class="border-2 border-dashed border-line rounded-box p-8 sm:p-12 text-center transition-colors"
-         :class="{ 'border-primary bg-primary/5': dragging }"
-         x-data="{ dragging: false }"
+  <div x-show="tab === 'files'">
+    <div class="flex flex-col items-center gap-2 text-center border-2 border-dashed border-line-strong rounded-box px-4 py-10 pointer-coarse:py-6 bg-base-200 transition-colors"
+         :class="{ 'border-primary bg-primary-soft': dragging }"
          @dragover.prevent="dragging = true"
          @dragleave.prevent="dragging = false"
-         @drop.prevent="dragging = false; $refs.fileInput.files = $event.dataTransfer.files; updateFileList()">
-      {{ icon_upload("w-10 h-10 mx-auto mb-3 opacity-30") }}
-      <p class="text-sm opacity-60 mb-4">{{ labels.UPLOAD_DRAG_DROP }}</p>
-      <label for="upload-files" class="btn btn-outline btn-sm">{{ labels.UPLOAD_CHOOSE_FILE }}</label>
-      <input type="file" id="upload-files" name="files" multiple
-             accept="{{ supported_extensions|join(',') }}"
-             :disabled="tab !== 'files'"
-             x-ref="fileInput"
-             @change="updateFileList($event)"
-             class="hidden">
+         @drop.prevent="dragging = false; onDrop($event)">
+      {{ icon_upload("w-8 h-8 text-muted") }}
+      <p class="font-medium pointer-coarse:hidden">{{ labels.UPLOAD_DROP_TITLE }}</p>
+      <p class="font-medium hidden pointer-coarse:block">{{ labels.UPLOAD_PICK_TITLE }}</p>
+      <p class="text-sm text-muted" x-text="dropHint">{{ labels.UPLOAD_DROP_HINT.format(size=max_upload_size|filesizeformat(true), count=MAX_BATCH_SIZE) }}</p>
+      {# Each picker is a label around a visually hidden but focusable file
+         input: Tab reaches the input, Enter or Space opens the picker, and
+         the label shows the focus ring. Works without JavaScript too. #}
+      <div class="flex flex-wrap justify-center gap-2 mt-2">
+        <label class="btn btn-outline btn-sm gap-2 relative has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary">
+          {{ icon_file_audio("w-4 h-4") }}{{ labels.UPLOAD_CHOOSE_FILE }}
+          <input type="file" id="upload-files" name="files" multiple class="sr-only"
+                 accept="{{ supported_extensions|join(',') }}"
+                 :disabled="tab !== 'files'" x-ref="fileInput" @change="setFiles($event.target.files)">
+        </label>
+        {# No name: the folder picker only feeds the list above, the form
+           sends the one files input. #}
+        <label class="btn btn-ghost btn-sm gap-2 relative pointer-coarse:hidden has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary">
+          {{ icon_folder_open("w-4 h-4") }}{{ labels.UPLOAD_CHOOSE_FOLDER }}
+          <input type="file" id="upload-folder" webkitdirectory class="sr-only"
+                 :disabled="tab !== 'files'" @change="setFiles($event.target.files); $event.target.value = ''">
+        </label>
+      </div>
     </div>
-    {# File preview list #}
     <template x-if="selectedFiles.length > 0">
       <div class="mt-4 space-y-2">
-        <template x-for="(file, idx) in selectedFiles" :key="idx">
-          <div class="flex items-center gap-3 px-3 py-2 bg-base-200 rounded-box text-sm">
-            <span class="flex-1 truncate" x-text="file.name"></span>
-            <span class="text-xs opacity-50" x-text="formatSize(file.size)"></span>
-            <button type="button" class="btn btn-ghost btn-xs" @click="removeFile(idx)">
-              {{ icon_x("w-3 h-3") }}
-            </button>
-          </div>
-        </template>
+        <ul class="space-y-1 max-h-64 overflow-y-auto" aria-label="{{ labels.UPLOAD_SELECTED_FILES }}">
+          <template x-for="(file, idx) in selectedFiles" :key="file.name + idx">
+            <li class="flex items-center gap-3 pl-3 pr-1 py-1 bg-base-200 rounded-box text-sm">
+              <span class="flex-1 min-w-0 truncate" x-text="file.name" :title="file.name"></span>
+              <span class="text-xs text-muted tabular-nums" x-text="formatSize(file.size)"></span>
+              <button type="button" class="btn btn-ghost btn-xs btn-square" @click="removeFile(idx)" :disabled="uploading"
+                      :aria-label="removeLabel.replace('{name}', file.name)">{{ icon_x("w-3 h-3") }}</button>
+            </li>
+          </template>
+        </ul>
+        <div class="flex flex-col gap-1 text-xs text-muted">
+          <progress class="progress w-full h-2" :class="totalBytes + multipartHeadroom > maxRequestSize ? 'progress-error' : 'progress-success'"
+                    :value="Math.min(totalBytes, maxRequestSize)" :max="maxRequestSize"></progress>
+          <span x-text="totalLabel"></span>
+        </div>
       </div>
     </template>
   </div>
 
-  {# Folder tab #}
-  <div x-show="tab === 'folder'" x-transition.opacity>
-    <p class="text-sm opacity-60 mb-3">{{ labels.UPLOAD_FOLDER_DESCRIPTION }}</p>
-    <label for="upload-folder" class="btn btn-outline btn-sm">{{ labels.UPLOAD_CHOOSE_FOLDER }}</label>
-    <input type="file" id="upload-folder" name="files" webkitdirectory
-           :disabled="tab !== 'folder'"
-           x-ref="folderInput"
-           @change="updateFileList($event)"
-           class="hidden">
-  </div>
-
-  {# URL tab #}
-  <div x-show="tab === 'url'" x-transition.opacity>
-    <p class="text-sm opacity-60 mb-3">{{ labels.UPLOAD_URL_DESCRIPTION }}</p>
-    <textarea id="upload-url" name="url" rows="4"
-              x-model="urlText"
+  <div x-show="tab === 'url'" class="flex flex-col gap-2">
+    <label for="upload-url" class="text-sm font-medium">{{ labels.UPLOAD_URL_LABEL }}</label>
+    <textarea id="upload-url" name="url" rows="4" x-model="urlText" spellcheck="false"
               placeholder="{{ labels.UPLOAD_URL_PLACEHOLDER }}"
-              :disabled="tab !== 'url'"
-              class="textarea w-full"></textarea>
-    <p class="text-xs opacity-40 mt-2">{{ labels.UPLOAD_URL_DISCLAIMER }}</p>
+              :disabled="tab !== 'url' || uploading" class="textarea w-full"></textarea>
+    <ul class="space-y-1" aria-live="polite">
+      <template x-for="(line, idx) in urlLines" :key="idx">
+        <li class="flex items-center gap-2 text-xs min-w-0">
+          <span :class="line.kind ? 'text-success' : 'text-error'" class="inline-flex" aria-hidden="true">
+            <template x-if="line.kind">{{ icon_check("w-4 h-4") }}</template>
+            <template x-if="!line.kind">{{ icon_x("w-4 h-4") }}</template>
+          </span>
+          <span class="font-medium whitespace-nowrap" x-text="urlKindLabels[line.kind || 'unknown']"></span>
+          <span class="text-muted truncate min-w-0" x-text="line.raw"></span>
+        </li>
+      </template>
+    </ul>
+    <p class="text-xs text-muted">{{ labels.UPLOAD_URL_DISCLAIMER }}</p>
   </div>
 
-  {# Settings #}
-  {# Basic settings — always visible, the two controls every user adjusts. #}
-  <section class="mt-8 pt-6 border-t border-line">
-    <h2 class="text-sm font-medium opacity-80 mb-3">{{ labels.UPLOAD_SECTION_BASIC }}</h2>
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <fieldset class="fieldset w-full">
-        <legend class="fieldset-legend text-sm">
-          <span class="inline-flex items-center gap-1">
-            {{ labels.UPLOAD_LANGUAGE }}
-            <span class="tooltip tooltip-right" data-tip="{{ labels.UPLOAD_LANGUAGE_HELP }}">
-              <span class="text-xs opacity-60 cursor-help" tabindex="0" aria-label="{{ labels.UPLOAD_INFOTIP_LABEL }}"
-                    aria-describedby="upload-language-help">ⓘ</span>
-            </span>
-          </span>
-        </legend>
-        {# The tooltip's text reaches assistive technology only through the CSS
-           content of the legend, so the select gets its own name and the help
-           as its description. #}
-        <select name="language" class="select w-full" aria-label="{{ labels.UPLOAD_LANGUAGE }}"
-                aria-describedby="upload-language-help">
+  {# The switches people change stay visible; model and speaker count keep
+     their defaults under 進階. The option text tells when to pick a language. #}
+  <section class="mt-8 pt-6 border-t border-line" aria-label="{{ labels.UPLOAD_SETTINGS_GROUP }}">
+    <div class="flex flex-wrap items-center gap-2">
+      <label class="select-chip" for="upload-language">
+        {{ icon_languages("w-4 h-4") }}
+        <span class="text-muted">{{ labels.UPLOAD_LANGUAGE }}</span>
+        <select id="upload-language" name="language">
           {% for code in supported_languages %}
-          <option value="{{ code }}" {% if code == default_language %}selected{% endif %}>
-            {{ LANGUAGE_LABELS.get(code, code) }}
-          </option>
+          <option value="{{ code }}" {% if code == default_language %}selected{% endif %}>{{ labels.UPLOAD_LANGUAGE_OPTIONS.get(code, LANGUAGE_LABELS.get(code, code)) }}</option>
           {% endfor %}
         </select>
-        <span id="upload-language-help" hidden>{{ labels.UPLOAD_LANGUAGE_HELP }}</span>
-      </fieldset>
-      <fieldset class="fieldset w-full">
-        <legend class="fieldset-legend text-sm">{{ labels.UPLOAD_MODEL }}</legend>
-        <select name="model_name" class="select w-full">
+      </label>
+      <label class="toggle-chip">
+        <input type="checkbox" name="enable_diarization" value="true" class="sr-only"
+               x-model="diarization" {% if not diarization_available %}disabled aria-describedby="diarization-unavailable"{% endif %}>
+        {{ icon_users("w-4 h-4 toggle-chip-icon") }}{{ icon_check("w-4 h-4 toggle-chip-check") }}
+        {{ labels.UPLOAD_ENABLE_DIARIZATION }}
+      </label>
+      <label class="toggle-chip">
+        <input type="checkbox" name="convert_to_traditional" value="true" class="sr-only" checked>
+        {{ icon_type("w-4 h-4 toggle-chip-icon") }}{{ icon_check("w-4 h-4 toggle-chip-check") }}
+        {{ labels.UPLOAD_CONVERT_TRADITIONAL }}
+      </label>
+      <label class="toggle-chip">
+        <input type="checkbox" name="llm_correction_enabled" value="true" class="sr-only"
+               {% if not llm_correction_available %}disabled aria-describedby="llm-correction-unavailable"{% endif %}>
+        {{ icon_spell_check("w-4 h-4 toggle-chip-icon") }}{{ icon_check("w-4 h-4 toggle-chip-check") }}
+        {{ labels.UPLOAD_ENABLE_LLM_CORRECTION }}
+      </label>
+      <button type="button" class="btn btn-ghost btn-sm gap-2"
+              aria-controls="upload-advanced" :aria-expanded="advancedOpen.toString()"
+              @click="advancedOpen = !advancedOpen">
+        {{ icon_sliders("w-4 h-4") }}{{ labels.UPLOAD_SECTION_ADVANCED }}
+        <span class="text-muted font-normal" x-text="modelName">{{ default_model }}</span>
+        <span class="inline-flex transition-transform" :class="advancedOpen && 'rotate-180'">{{ icon_chevron_down("w-4 h-4") }}</span>
+      </button>
+    </div>
+    {% if not diarization_available %}
+    <p id="diarization-unavailable" class="text-xs text-muted mt-2">{{ labels.UPLOAD_DIARIZATION_UNAVAILABLE }}</p>
+    {% endif %}
+    {% if not llm_correction_available %}
+    <p id="llm-correction-unavailable" class="text-xs text-muted mt-1">{{ labels.UPLOAD_LLM_CORRECTION_UNAVAILABLE }}</p>
+    {% endif %}
+    <div id="upload-advanced" x-show="advancedOpen" x-cloak
+         class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 p-3 rounded-box bg-base-200">
+      <label class="flex flex-col gap-1 text-sm" for="upload-model">
+        {{ labels.UPLOAD_MODEL }}
+        <select id="upload-model" name="model_name" class="select select-sm w-full" x-model="modelName">
           {% for model in whisper_models %}
           <option value="{{ model }}" {% if model == default_model %}selected{% endif %}>{{ model }}</option>
           {% endfor %}
         </select>
-      </fieldset>
+      </label>
+      <label class="flex flex-col gap-1 text-sm" for="upload-num-speakers">
+        {{ labels.UPLOAD_SPEAKER_COUNT }}
+        <select id="upload-num-speakers" name="num_speakers" class="select select-sm w-full" :disabled="!diarization">
+          <option value="0" selected>{{ labels.UPLOAD_SPEAKER_COUNT_AUTO }}</option>
+          {% for n in range(1, max_num_speakers + 1) %}
+          <option value="{{ n }}">{{ labels.UPLOAD_SPEAKER_COUNT_N.format(count=n) }}</option>
+          {% endfor %}
+        </select>
+      </label>
     </div>
   </section>
 
-  {# Advanced settings — collapsed by default. The "已啟用 N 項" pill is a
-     summary so users never have to expand the panel just to see whether
-     diarization / 繁體 / LLM are on. #}
-  <section class="mt-6 pt-6 border-t border-line">
-    <button type="button"
-            class="w-full flex items-center justify-between gap-3 text-left focus-visible:outline-none"
-            :aria-expanded="advancedOpen.toString()"
-            :aria-label="advancedOpen ? '{{ labels.UPLOAD_ADVANCED_TOGGLE_COLLAPSE }}' : '{{ labels.UPLOAD_ADVANCED_TOGGLE_EXPAND }}'"
-            @click="advancedOpen = !advancedOpen">
-      <h2 class="text-sm font-medium opacity-80">{{ labels.UPLOAD_SECTION_ADVANCED }}</h2>
-      <span class="flex items-center gap-2 text-xs">
-        <span class="badge badge-ghost badge-sm" x-text="`{{ labels.UPLOAD_ADVANCED_ENABLED_COUNT }}`.replace('{count}', enabledCount)"></span>
-        <span class="opacity-50" x-text="advancedOpen ? '−' : '+'"></span>
-      </span>
-    </button>
-
-    <div x-show="advancedOpen" x-transition class="space-y-3 mt-4" x-cloak>
-      <div class="fieldset">
-        <label class="fieldset-label gap-3">
-          <input type="checkbox" name="enable_diarization" value="true"
-                 class="toggle toggle-primary toggle-sm"
-                 x-model="diarization"
-                 {% if not diarization_available %}disabled{% endif %}>
-          <div class="flex-1">
-            <span class="inline-flex items-center gap-1">
-              {{ labels.UPLOAD_ENABLE_DIARIZATION }}
-              {% if not diarization_available %}
-              <span class="tooltip tooltip-right" data-tip="{{ labels.UPLOAD_DIARIZATION_UNAVAILABLE }}">
-                <span class="text-xs opacity-60 cursor-help" tabindex="0" aria-label="{{ labels.UPLOAD_INFOTIP_LABEL }}">ⓘ</span>
-              </span>
-              {% endif %}
-            </span>
-          </div>
-        </label>
-        <div x-show="diarization" x-transition class="ml-12 mt-2">
-          <fieldset class="fieldset w-full max-w-xs">
-            <legend class="fieldset-legend text-sm">{{ labels.UPLOAD_NUM_SPEAKERS }}</legend>
-            <input type="number" name="num_speakers" value="0" min="0" max="20"
-                   class="input input-sm w-full max-w-xs">
-          </fieldset>
-        </div>
-      </div>
-
-      <div class="fieldset">
-        <label class="fieldset-label gap-3">
-          <input type="checkbox" name="convert_to_traditional" value="true"
-                 class="toggle toggle-primary toggle-sm" x-model="convertTraditional">
-          <div class="flex-1">
-            <span class="inline-flex items-center gap-1">
-              {{ labels.UPLOAD_CONVERT_TRADITIONAL }}
-              <span class="tooltip tooltip-right" data-tip="{{ labels.UPLOAD_CONVERT_TRADITIONAL_HELP }}">
-                <span class="text-xs opacity-60 cursor-help" tabindex="0" aria-label="{{ labels.UPLOAD_INFOTIP_LABEL }}">ⓘ</span>
-              </span>
-            </span>
-          </div>
-        </label>
-      </div>
-
-      <div class="fieldset">
-        <label class="fieldset-label gap-3">
-          <input type="checkbox" name="llm_correction_enabled" value="true"
-                 class="toggle toggle-primary toggle-sm"
-                 x-model="llmCorrection"
-                 {% if not llm_correction_available %}disabled{% endif %}>
-          <div class="flex-1">
-            <span class="inline-flex items-center gap-1">
-              {{ labels.UPLOAD_ENABLE_LLM_CORRECTION }}
-              <span class="tooltip tooltip-right"
-                    data-tip="{% if llm_correction_available %}{{ labels.UPLOAD_LLM_CORRECTION_HELP }}{% else %}{{ labels.UPLOAD_LLM_CORRECTION_UNAVAILABLE }}{% endif %}">
-                <span class="text-xs opacity-60 cursor-help" tabindex="0" aria-label="{{ labels.UPLOAD_INFOTIP_LABEL }}">ⓘ</span>
-              </span>
-            </span>
-          </div>
-        </label>
-      </div>
-    </div>
-  </section>
-
-  {# Sticky submit footer — keeps the primary action close to the user's
-     cursor regardless of how far they've scrolled (Fitts's Law). The status
-     line previews how many files / URLs the current selection will submit. #}
+  {# Sticky footer: the primary action stays in reach, upload progress shows
+     in place with a cancel, and the button says how many items it sends. #}
   <div class="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 mt-8 bg-base-100/95 backdrop-blur border-t border-line px-4 sm:px-6 lg:px-8 py-3 z-10">
-    <div class="flex items-center gap-3">
-      <span class="text-sm opacity-70 flex-1 min-w-0 truncate" x-text="statusLine"></span>
-      <button type="submit" class="btn btn-primary btn-lg gap-2" :disabled="uploading">
+    <div class="flex flex-wrap items-center gap-3">
+      <template x-if="!uploading">
+        <p class="text-sm flex-1 min-w-0" :class="blocker ? 'text-error' : 'text-muted'" x-text="statusLine" aria-live="polite"></p>
+      </template>
+      <template x-if="uploading">
+        <div class="flex-1 min-w-0 flex flex-col gap-1">
+          <progress class="progress progress-info w-full" :value="progress" max="100" aria-label="{{ labels.UPLOAD_PROGRESS_LABEL }}"></progress>
+          <span class="text-xs text-muted tabular-nums" x-text="uploadingLabel.replace('{percent}', Math.round(progress))"></span>
+        </div>
+      </template>
+      <button type="button" class="btn btn-ghost" x-show="uploading" x-cloak @click="cancelUpload()">{{ labels.UPLOAD_CANCEL }}</button>
+      <button type="submit" class="btn btn-primary btn-lg gap-2 w-full sm:w-auto" :disabled="uploading || !count || !!blocker">
         {{ icon_upload("w-5 h-5") }}
-        {{ labels.UPLOAD_START }}
+        <span x-text="startLabel">{{ labels.UPLOAD_START }}</span>
       </button>
     </div>
   </div>
@@ -345,139 +235,146 @@
 
 {% block scripts %}
 <script nonce="{{ csp_nonce }}">
-const UPLOAD_PRESETS = {
-  meeting:   { language: 'zh', enable_diarization: true,  num_speakers: 0, convert_to_traditional: true,  llm_correction_enabled: true  },
-  podcast:   { language: 'zh', enable_diarization: true,  num_speakers: 2, convert_to_traditional: true,  llm_correction_enabled: true  },
-  interview: { language: 'zh', enable_diarization: true,  num_speakers: 2, convert_to_traditional: true,  llm_correction_enabled: false },
-  lecture:   { language: 'zh', enable_diarization: false, num_speakers: 0, convert_to_traditional: true,  llm_correction_enabled: true  }
-};
-
 function uploadForm() {
   return {
     maxFileSize: {{ max_upload_size }},
     maxRequestSize: {{ max_upload_request_size }},
     // Room for the multipart framing on top of the file bytes (MULTIPART_HEADROOM_BYTES).
     multipartHeadroom: {{ multipart_headroom }},
+    maxBatch: {{ MAX_BATCH_SIZE }},
+    supportedExt: {{ supported_extensions|tojson }},
     tab: '{{ initial_tab|default("files") }}',
     uploading: false,
     progress: 0,
+    dragging: false,
     selectedFiles: [],
+    skipped: 0,
     urlText: '',
     advancedOpen: false,
     diarization: {{ 'true' if diarization_default else 'false' }},
-    convertTraditional: true,
-    llmCorrection: false,
-    activePreset: null,
-    presetsTouched: false,
-    _applyingPreset: false,
-    get enabledCount() {
-      // Reactive: reads the three toggle booleans, so the badge updates
-      // whenever any of them changes. Disabled toggles start false and
-      // applyPreset skips disabled fields, so filtering on truthiness is
-      // equivalent to the old "!disabled && checked" DOM check.
-      return [this.diarization, this.convertTraditional, this.llmCorrection].filter(Boolean).length;
+    modelName: {{ default_model|tojson }},
+    removeLabel: {{ labels.UPLOAD_REMOVE_FILE|tojson }},
+    uploadingLabel: {{ labels.UPLOAD_PROGRESS_TEXT|tojson }},
+    urlKindLabels: {{ labels.UPLOAD_URL_KINDS|tojson }},
+    get dropHint() {
+      return {{ labels.UPLOAD_DROP_HINT|tojson }}.replace('{size}', this.formatSize(this.maxFileSize)).replace('{count}', this.maxBatch);
+    },
+    get totalBytes() { return this.selectedFiles.reduce((sum, f) => sum + f.size, 0); },
+    get totalLabel() {
+      return {{ labels.UPLOAD_TOTAL_SIZE|tojson }}.replace('{size}', this.formatSize(this.totalBytes)).replace('{limit}', this.formatSize(this.maxRequestSize));
+    },
+    get urlLines() {
+      return this.urlText.split('\n').map(s => s.trim()).filter(Boolean).map(raw => ({ raw, kind: this.urlKind(raw) }));
+    },
+    get count() { return this.tab === 'url' ? this.urlLines.length : this.selectedFiles.length; },
+    // A problem that would make the server refuse the whole submission.
+    get blocker() {
+      if (this.tab === 'url') {
+        // The server refuses the whole submission past this many lines.
+        const lines = this.urlLines.length;
+        return lines > this.maxBatch ? {{ labels.UPLOAD_URL_EXCEEDS_LIMIT|tojson }}.replace('{limit}', this.maxBatch).replace('{count}', lines) : '';
+      }
+      const tooBig = this.selectedFiles.find(f => f.size > this.maxFileSize);
+      if (tooBig) return {{ labels.UPLOAD_FILE_TOO_LARGE|tojson }}.replace('{name}', tooBig.name).replace('{limit}', this.formatSize(this.maxFileSize));
+      if (this.totalBytes + this.multipartHeadroom > this.maxRequestSize) return {{ labels.UPLOAD_REQUEST_TOO_LARGE|tojson }}.replace('{limit}', this.formatSize(this.maxRequestSize));
+      if (this.selectedFiles.length > this.maxBatch) return {{ labels.UPLOAD_BATCH_EXCEEDS_LIMIT|tojson }}.replace('{limit}', this.maxBatch).replace('{count}', this.selectedFiles.length);
+      return '';
     },
     get statusLine() {
+      if (this.blocker) return this.blocker;
+      if (!this.count) return {{ labels.UPLOAD_SUBMIT_STATUS_EMPTY|tojson }};
       if (this.tab === 'url') {
-        const lines = this.urlText.split('\n').map(s => s.trim()).filter(Boolean);
-        if (!lines.length) return '{{ labels.UPLOAD_SUBMIT_STATUS_EMPTY }}';
-        return '{{ labels.UPLOAD_SUBMIT_STATUS_URLS }}'.replace('{count}', lines.length);
+        const unknown = this.urlLines.filter(l => !l.kind).length;
+        const base = {{ labels.UPLOAD_SUBMIT_STATUS_URLS|tojson }}.replace('{count}', this.count);
+        return unknown ? base + {{ labels.UPLOAD_SUBMIT_STATUS_UNKNOWN_URLS|tojson }}.replace('{count}', unknown) : base;
       }
-      if (this.selectedFiles && this.selectedFiles.length) {
-        return '{{ labels.UPLOAD_SUBMIT_STATUS_FILES }}'.replace('{count}', this.selectedFiles.length);
-      }
-      return '{{ labels.UPLOAD_SUBMIT_STATUS_EMPTY }}';
+      const base = {{ labels.UPLOAD_SUBMIT_STATUS_FILES|tojson }}.replace('{count}', this.count);
+      return this.skipped ? base + {{ labels.UPLOAD_SUBMIT_STATUS_SKIPPED|tojson }}.replace('{count}', this.skipped) : base;
+    },
+    get startLabel() {
+      if (!this.count) return {{ labels.UPLOAD_START|tojson }};
+      return (this.tab === 'url' ? {{ labels.UPLOAD_START_URLS|tojson }} : {{ labels.UPLOAD_START_FILES|tojson }}).replace('{count}', this.count);
     },
     init() {
-      // Switching source tab clears any pending selection so the sticky
-      // footer count and the disabled-but-still-populated input can't go
-      // stale between tabs.
-      this.$watch('tab', () => this.resetSelection());
+      // Switching source clears the other source's selection so the count
+      // and the submitted fields cannot go stale between them.
+      this.$watch('tab', () => { this.setFiles([]); this.skipped = 0; });
+    },
+    // Hosts mirror core/url_validation.py; the server still decides, this only
+    // tells the user before they send.
+    urlKind(raw) {
+      let u;
+      try { u = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw); } catch (_) { return null; }
+      const host = u.hostname.toLowerCase();
+      if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be', 'www.youtu.be'].includes(host)) {
+        // A link that names a video is that video even with list= attached,
+        // as _extract_video_id decides on the server.
+        const parts = u.pathname.split('/');
+        const videoId = ['youtu.be', 'www.youtu.be'].includes(host) ? parts[1]
+          : ['shorts', 'embed'].includes(parts[1]) ? parts[2]
+          : u.searchParams.get('v');
+        return u.pathname === '/playlist' || (u.searchParams.get('list') && !videoId) ? 'playlist' : 'youtube';
+      }
+      if (/(^|\.)(x|twitter)\.com$/.test(host) && /\/status(es)?\/\d+/.test(u.pathname)) return 'x';
+      if (['drive.google.com', 'docs.google.com'].includes(host)) return 'drive';
+      return null;
     },
     onProgress(event) {
       if (event.detail && event.detail.loaded !== undefined && event.detail.total) {
         this.progress = (event.detail.loaded / event.detail.total) * 100;
       }
     },
-    updateFileList(event) {
-      // Works for the files input, the folder input, and the drag-drop
-      // handler (which calls without an event after writing $refs.fileInput).
-      const input = (event && event.target) ? event.target : this.$refs.fileInput;
-      if (input && input.files) {
-        this.selectedFiles = Array.from(input.files);
-      }
-    },
-    resetSelection() {
-      this.selectedFiles = [];
-      if (this.$refs.fileInput) this.$refs.fileInput.value = '';
-      if (this.$refs.folderInput) this.$refs.folderInput.value = '';
+    // The one place the selection changes: filters to supported formats and
+    // writes the result back to the named input, which is what the form sends.
+    setFiles(fileList) {
+      const all = Array.from(fileList || []);
+      const kept = all.filter(f => this.supportedExt.includes('.' + (f.name.split('.').pop() || '').toLowerCase()));
+      this.skipped = all.length - kept.length;
+      const dt = new DataTransfer();
+      kept.forEach(f => dt.items.add(f));
+      this.$refs.fileInput.files = dt.files;
+      this.selectedFiles = kept;
     },
     removeFile(idx) {
-      this.selectedFiles.splice(idx, 1);
-      // Rebuild the FileList on the input via DataTransfer
-      const dt = new DataTransfer();
-      this.selectedFiles.forEach(f => dt.items.add(f));
-      this.$refs.fileInput.files = dt.files;
+      const rest = this.selectedFiles.filter((_, i) => i !== idx);
+      const skipped = this.skipped;
+      this.setFiles(rest);
+      this.skipped = skipped;
+    },
+    async onDrop(event) {
+      const items = Array.from(event.dataTransfer.items || []);
+      const entries = items.map(it => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+      if (!entries.length) { this.setFiles(event.dataTransfer.files); return; }
+      const files = [];
+      const walk = async (entry) => {
+        if (entry.isFile) {
+          await new Promise(resolve => entry.file(f => { files.push(f); resolve(); }, () => resolve()));
+        } else if (entry.isDirectory) {
+          const reader = entry.createReader();
+          for (;;) {
+            const batch = await new Promise(resolve => reader.readEntries(resolve, () => resolve([])));
+            if (!batch.length) break;
+            for (const child of batch) await walk(child);
+          }
+        }
+      };
+      for (const entry of entries) await walk(entry);
+      this.setFiles(files);
+    },
+    cancelUpload() {
+      htmx.trigger(this.$root, 'htmx:abort');
+      this.uploading = false;
+      this.progress = 0;
     },
     sizesOk() {
-      // Mirror the server's caps before sending: the server can only refuse
-      // an oversized file or batch after the browser has uploaded it.
-      if (this.tab === 'url') return true;
-      let message = null;
-      const tooBig = this.selectedFiles.find(f => f.size > this.maxFileSize);
-      if (tooBig) {
-        message = {{ labels.UPLOAD_FILE_TOO_LARGE|tojson }}
-          .replace('{name}', tooBig.name).replace('{limit}', this.formatSize(this.maxFileSize));
-      } else {
-        const total = this.selectedFiles.reduce((sum, f) => sum + f.size, 0);
-        if (total + this.multipartHeadroom > this.maxRequestSize) {
-          message = {{ labels.UPLOAD_REQUEST_TOO_LARGE|tojson }}.replace('{limit}', this.formatSize(this.maxRequestSize));
-        }
-      }
-      if (message === null) return true;
-      const alert = document.createElement('div');
-      alert.className = 'alert alert-error';
-      alert.setAttribute('role', 'alert');
-      alert.textContent = message;
-      document.getElementById('upload-feedback').replaceChildren(alert);
-      return false;
+      // Final guard: the button is disabled while a blocker exists.
+      return !this.blocker;
     },
     formatSize(bytes) {
       if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 ** 3)).toFixed(1) + ' GB';
       if (bytes >= 1024 * 1024) return (bytes / (1024 ** 2)).toFixed(0) + ' MB';
       if (bytes >= 1024) return (bytes / 1024).toFixed(0) + ' KB';
       return bytes + ' B';
-    },
-    applyPreset(id) {
-      const config = UPLOAD_PRESETS[id];
-      if (!config) return;
-      this._applyingPreset = true;
-      this.activePreset = id;
-      this.presetsTouched = true;
-      const form = this.$root;
-      for (const [name, value] of Object.entries(config)) {
-        const field = form.querySelector(`[name="${name}"]`);
-        if (!field || field.disabled) continue;
-        if (field.type === 'checkbox') {
-          field.checked = !!value;
-        } else {
-          field.value = String(value);
-        }
-        field.dispatchEvent(new Event('input', { bubbles: true }));
-        field.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-      // Release the suppression flag after the dispatch cycle settles.
-      Promise.resolve().then(() => { this._applyingPreset = false; });
-    },
-    markCustomised(event) {
-      if (this._applyingPreset) return;
-      // Files, URL textarea, and preset buttons should not invalidate
-      // the active preset — only the persisted form controls do.
-      const name = event.target && event.target.name;
-      const trackedFields = new Set(Object.keys(UPLOAD_PRESETS.meeting));
-      if (!trackedFields.has(name)) return;
-      this.activePreset = null;
-      this.presetsTouched = true;
     }
   }
 }

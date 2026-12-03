@@ -62,3 +62,20 @@ def test_dashboard_hero_surface_is_distinct_from_plain_card(page: Page, theme: s
     hero = _rgb(page.locator(f"#hero-{theme}"), "backgroundColor")
     plain = _rgb(page.locator(f"#card-{theme}"), "backgroundColor")
     assert hero != plain, f"{theme}: hero {hero} == plain card {plain} (no tint)"
+
+
+def test_select_chip_shrinks_to_a_narrow_column(page: Page) -> None:
+    """A select sizes to its longest option; the chip must not outgrow its column."""
+    page.goto(_HARNESS.resolve().as_uri())
+    column = page.locator("#narrow-column").bounding_box()
+    chip = page.locator("#long-select-chip").bounding_box()
+    assert chip["width"] <= column["width"], f"chip {chip['width']}px wider than column {column['width']}px"
+
+
+def test_a_file_picker_is_focusable_and_shows_its_focus_on_the_label(page: Page) -> None:
+    page.goto(_HARNESS.resolve().as_uri())
+    page.keyboard.press("Tab")
+    while page.evaluate("document.activeElement.id") not in ("picker-input", ""):
+        page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.id") == "picker-input"
+    assert page.locator("#picker").evaluate("el => getComputedStyle(el).outlineStyle") != "none"

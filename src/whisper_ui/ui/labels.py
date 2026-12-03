@@ -24,12 +24,14 @@ DASHBOARD_GREETING_GUEST = "{greeting}"
 DASHBOARD_HERO_IN_FLIGHT = "進行中的任務"
 DASHBOARD_HERO_ETA = "預估剩餘約 {minutes} 分鐘"
 DASHBOARD_HERO_ETA_UNKNOWN = "進度持續更新中"
-DASHBOARD_STAGE_DOWNLOAD = "下載"
-DASHBOARD_STAGE_PREPARE = "預處理"
-DASHBOARD_STAGE_TRANSCRIBE = "辨識"
-DASHBOARD_STAGE_DIARIZE = "分離"
-DASHBOARD_STAGE_CORRECT = "校驗"
-DASHBOARD_STAGE_EXPORT = "匯出"
+# Stages on a job's progress track, in pipeline order (web/progress_stages.py).
+PROGRESS_STAGE_LABELS: dict[str, str] = {
+    "download": "下載",
+    "convert": "轉檔",
+    "transcribe": "轉錄",
+    "speakers": "說話者",
+    "proofread": "校對",
+}
 DASHBOARD_QUICK_ACTION_FILE = "上傳檔案"
 DASHBOARD_QUICK_ACTION_FOLDER = "上傳資料夾"
 DASHBOARD_QUICK_ACTION_URL = "貼上網址連結"
@@ -44,49 +46,50 @@ DASHBOARD_ONBOARDING_CTA = "上傳第一支檔案"
 DASHBOARD_SPARKLINE_TITLE = "近 7 日新增"
 
 # -- Upload page --
-UPLOAD_HEADER = "上傳音訊"
-UPLOAD_DESCRIPTION = "上傳音訊或影片檔案進行語音轉錄。"
-UPLOAD_SUPPORTED_FORMATS = "支援格式：{formats}"
+UPLOAD_HEADER = "新增轉錄"
 UPLOAD_CHOOSE_FILE = "選擇檔案"
 UPLOAD_LANGUAGE = "語言"
-UPLOAD_LANGUAGE_HELP = (
-    "以中文為主、只夾雜英文詞時選「中文」；整句中英交替（一句中文、一句英文）時選「自動偵測」，辨識較準"
-)
 UPLOAD_MODEL = "模型"
 UPLOAD_NUM_SPEAKERS = "說話者人數（0 = 自動偵測）"
-UPLOAD_ENABLE_DIARIZATION = "啟用說話者分離"
-UPLOAD_DIARIZATION_UNAVAILABLE = "說話者分離不可用（未設定 HF_TOKEN）"
-UPLOAD_CONVERT_TRADITIONAL = "轉換為繁體中文"
-UPLOAD_CONVERT_TRADITIONAL_HELP = (
-    "將簡體中文轉錄結果轉換為台灣繁體中文用字與用語，例如「軟件」轉為「軟體」（僅對中文生效）"
-)
-UPLOAD_ENABLE_LLM_CORRECTION = "啟用 LLM 文字校驗"
-UPLOAD_LLM_CORRECTION_HELP = "使用 Ollama 小模型修正明顯錯字與同音字（僅對中文生效，失敗時自動保留原文）"
-UPLOAD_LLM_CORRECTION_UNAVAILABLE = "LLM 文字校驗不可用（未設定 OLLAMA_BASE_URL）"
+UPLOAD_SPEAKER_COUNT = "說話者人數"
+UPLOAD_SPEAKER_COUNT_AUTO = "自動判斷"
+UPLOAD_SPEAKER_COUNT_N = "{count} 位"
+UPLOAD_SETTINGS_GROUP = "轉錄設定"
+# Option text that says when to pick the language, instead of a hover tooltip.
+UPLOAD_LANGUAGE_OPTIONS: dict[str, str] = {
+    "zh": "中文（夾雜英文詞也選這個）",
+    "auto": "自動判斷（一句中文、一句英文交替時）",
+}
+UPLOAD_ENABLE_DIARIZATION = "區分說話者"
+UPLOAD_DIARIZATION_UNAVAILABLE = "區分說話者需要管理者先設定 HF_TOKEN"
+UPLOAD_CONVERT_TRADITIONAL = "轉為繁體"
+UPLOAD_ENABLE_LLM_CORRECTION = "校對錯字"
+UPLOAD_LLM_CORRECTION_UNAVAILABLE = "校對錯字需要管理者先設定 OLLAMA_BASE_URL"
 UPLOAD_START = "開始轉錄"
 UPLOAD_ENQUEUE_FAILED = "提交任務時發生錯誤，請稍後再試"
 UPLOAD_NO_FILE = "請先上傳檔案。"
 UPLOAD_BATCH_EXCEEDS_LIMIT = "最多一次上傳 {limit} 個檔案，目前已選 {count} 個。"
-UPLOAD_TAB_FILES = "選擇檔案"
-UPLOAD_TAB_FOLDER = "選擇資料夾"
-UPLOAD_MODE_GROUP = "上傳模式"
+UPLOAD_TAB_FILES = "檔案"
+UPLOAD_MODE_GROUP = "來源"
 UPLOAD_CHOOSE_FOLDER = "選擇資料夾"
-UPLOAD_FOLDER_DESCRIPTION = "選擇包含音訊或影片檔案的資料夾，將自動篩選支援的格式並批次轉錄。"
 UPLOAD_NO_SUPPORTED_FILES = "所選檔案中沒有支援的格式。"
-UPLOAD_DRAG_DROP = "將檔案拖曳至此處，或點擊下方選擇檔案"
-UPLOAD_UPLOADING = "上傳中..."
 UPLOAD_FILE_TOO_LARGE = "檔案「{name}」超過大小限制（{limit}）。"
 UPLOAD_REQUEST_TOO_LARGE = "這批檔案合計超過單次上傳上限（{limit}），請分批上傳。"
 UPLOAD_INVALID_FILE_CONTENT = "檔案「{name}」不是有效的音訊或影片。"
 UPLOAD_SAVE_FAILED = "無法儲存檔案「{name}」，已略過。"
 UPLOAD_INVALID_LANGUAGE = "不支援的語言：{value}"
 UPLOAD_INVALID_MODEL = "不支援的模型：{value}"
-UPLOAD_TAB_URL = "網址下載"
-UPLOAD_URL_PLACEHOLDER = "每行一個 YouTube 影片或播放清單、X 或 Google Drive 分享連結..."
-UPLOAD_URL_DESCRIPTION = (
-    "輸入一個或多個 YouTube 影片或播放清單、X 貼文網址或 Google Drive 分享連結（每行一個），"
-    "系統將自動下載並進行轉錄。播放清單會展開為多個任務並以批次顯示。"
-)
+UPLOAD_TAB_URL = "網址"
+UPLOAD_URL_PLACEHOLDER = "https://www.youtube.com/watch?v=…"
+UPLOAD_URL_LABEL = "每行一個 YouTube、X 或 Google Drive 網址"
+# What each pasted line was recognized as, shown before sending.
+UPLOAD_URL_KINDS: dict[str, str] = {
+    "youtube": "YouTube 影片",
+    "playlist": "YouTube 播放清單，會展開成多個項目",
+    "x": "X 貼文",
+    "drive": "Google Drive",
+    "unknown": "無法辨識，送出時會略過",
+}
 UPLOAD_URL_PLAYLIST_NOT_SUPPORTED = (
     "不支援自動產生的合輯（Mix）或需要登入的播放清單（稍後觀看、喜歡的影片），請提供公開播放清單或單一影片網址。"
 )
@@ -102,25 +105,23 @@ UPLOAD_URL_DISCLAIMER = (
 UPLOAD_URL_NO_INPUT = "請輸入至少一個網址。"
 UPLOAD_URL_EXCEEDS_LIMIT = "最多一次提交 {limit} 個網址，目前已輸入 {count} 個。"
 UPLOAD_URL_ALL_INVALID = "所有輸入的網址格式皆無效，請確認為 YouTube、X 或 Google Drive 連結。"
-UPLOAD_PRESET_SECTION = "場景預設"
-UPLOAD_PRESET_MEETING = "會議錄音"
-UPLOAD_PRESET_PODCAST = "Podcast 整理"
-UPLOAD_PRESET_INTERVIEW = "訪談"
-UPLOAD_PRESET_LECTURE = "演講課程"
-UPLOAD_PRESET_MEETING_DESC = "中文、多語者、開啟說話者分離與校驗"
-UPLOAD_PRESET_PODCAST_DESC = "中文、2 名語者、開啟校驗"
-UPLOAD_PRESET_INTERVIEW_DESC = "中文、雙語者、保留原始文字"
-UPLOAD_PRESET_LECTURE_DESC = "中文、單一講者、開啟校驗"
-UPLOAD_PRESET_CUSTOM = "自訂中"
-UPLOAD_SECTION_BASIC = "基本設定"
-UPLOAD_SECTION_ADVANCED = "進階設定"
-UPLOAD_ADVANCED_ENABLED_COUNT = "已啟用 {count} 項"
-UPLOAD_ADVANCED_TOGGLE_EXPAND = "展開進階設定"
-UPLOAD_ADVANCED_TOGGLE_COLLAPSE = "收起進階設定"
+UPLOAD_SECTION_ADVANCED = "進階"
 UPLOAD_SUBMIT_STATUS_FILES = "準備轉錄 {count} 個檔案"
 UPLOAD_SUBMIT_STATUS_URLS = "準備轉錄 {count} 個網址"
-UPLOAD_SUBMIT_STATUS_EMPTY = "尚未選擇來源"
-UPLOAD_INFOTIP_LABEL = "查看說明"
+UPLOAD_SUBMIT_STATUS_EMPTY = "先加入檔案或網址"
+UPLOAD_SUBMIT_STATUS_SKIPPED = "，已略過 {count} 個不支援的檔案"
+UPLOAD_SUBMIT_STATUS_UNKNOWN_URLS = "，其中 {count} 行無法辨識"
+UPLOAD_START_FILES = "開始轉錄 {count} 個檔案"
+UPLOAD_START_URLS = "開始轉錄 {count} 個網址"
+UPLOAD_DROP_TITLE = "拖曳音訊、影片或整個資料夾到這裡"
+UPLOAD_PICK_TITLE = "選擇要轉錄的音訊或影片"
+UPLOAD_DROP_HINT = "單檔 {size} 以內，一次最多 {count} 個"
+UPLOAD_SELECTED_FILES = "已加入的檔案"
+UPLOAD_REMOVE_FILE = "移除 {name}"
+UPLOAD_TOTAL_SIZE = "合計 {size}，單次上限 {limit}"
+UPLOAD_PROGRESS_LABEL = "上傳進度"
+UPLOAD_PROGRESS_TEXT = "上傳中 {percent}%"
+UPLOAD_CANCEL = "取消上傳"
 
 # -- Jobs page --
 JOBS_HEADER = "任務列表"

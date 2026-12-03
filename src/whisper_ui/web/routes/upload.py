@@ -39,7 +39,7 @@ from whisper_ui.web.playlist import (
     PlaylistUnavailableError,
     expand_playlist,
 )
-from whisper_ui.web.validation import clamp_num_speakers, mark_enqueue_failed, validate_upload_options
+from whisper_ui.web.validation import MAX_NUM_SPEAKERS, clamp_num_speakers, mark_enqueue_failed, validate_upload_options
 from whisper_ui.worker.pipeline_dispatcher import enqueue_pipeline
 
 _READ_CHUNK_SIZE = 1024 * 1024  # 1 MB
@@ -136,7 +136,8 @@ async def _stream_to_file(upload: UploadFile, dest: Path, max_size: int) -> bool
     return True
 
 
-_UPLOAD_TABS = frozenset({"files", "folder", "url"})
+# A "folder" mode from older links falls back to files, which now also takes folders.
+_UPLOAD_TABS = frozenset({"files", "url"})
 
 
 @router.get("/upload", response_class=HTMLResponse)
@@ -164,6 +165,7 @@ async def upload_page(request: Request, settings: SettingsDep, user: CurrentUser
             "max_upload_size": settings.max_upload_size,
             "max_upload_request_size": settings.max_upload_request_size,
             "multipart_headroom": MULTIPART_HEADROOM_BYTES,
+            "max_num_speakers": MAX_NUM_SPEAKERS,
         },
     )
 

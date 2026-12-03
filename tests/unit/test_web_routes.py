@@ -7,11 +7,12 @@ import pytest
 
 from tests.conftest import authed_test_client, flash_messages
 from tests.helpers.store import list_jobs, save_upload
-from whisper_ui.core.constants import MULTIPART_HEADROOM_BYTES
+from whisper_ui.core.constants import MAX_BATCH_SIZE, MULTIPART_HEADROOM_BYTES
 from whisper_ui.core.models import Job, JobStatus, Segment, TranscriptResult
 from whisper_ui.ui import labels as ui_labels
 from whisper_ui.web.app import create_app
 from whisper_ui.web.deps import _format_relative_time, _format_time, make_content_disposition
+from whisper_ui.web.validation import MAX_NUM_SPEAKERS
 
 
 @pytest.fixture
@@ -223,6 +224,21 @@ class TestDashboardRoutes:
         assert 'hx-trigger="every 30s"' in resp.text
         assert 'hx-swap="morph:outerHTML"' in resp.text
 
+    def test_dashboard_stepper_shows_the_jobs_own_stages_from_its_progress(self, client, db):
+        job = Job(filename="meeting.m4a", status=JobStatus.PROCESSING, language="zh", enable_diarization=True)
+        db.insert_job(job)
+        # A message the old string matching would have read as the download stage.
+        progress = {job.id: {"progress": "0.3", "message": "正在下載音訊..."}}
+        with patch("whisper_ui.web.routes.dashboard.RedisProgressReporter.get_progress_batch", return_value=progress):
+            html = client.get("/dashboard/active").text
+
+        labels = re.findall(r'<span class="stage__label">([^<]+)</span>', html)
+        current = re.findall(
+            r'aria-current="step">\s*<span class="stage__dot">.*?<span class="stage__label">([^<]+)<', html, re.S
+        )
+        assert labels == ["轉檔", "轉錄", "說話者"]
+        assert current == ["轉錄"]
+
     def test_dashboard_active_fragment_switches_to_fast_trigger(self, client, db):
         """Fragment requested while a job is active must return the fast
         trigger, proving the swap path picks up state transitions."""
@@ -267,20 +283,58 @@ class TestUploadRoutes:
     def test_upload_page(self, client):
         resp = client.get("/upload")
         assert resp.status_code == 200
-        assert "上傳音訊" in resp.text
+        assert ui_labels.UPLOAD_HEADER in resp.text
 
     def test_upload_page_defaults_to_files_tab(self, client):
         resp = client.get("/upload")
         assert resp.status_code == 200
         assert "tab: 'files'" in resp.text
 
-    def test_upload_page_selects_tab_from_mode_query(self, client):
-        """Dashboard quick-action /upload?mode=folder|url must land the user
-        on the matching tab (plan §B Finding F2)."""
-        for mode in ("folder", "url"):
-            resp = client.get(f"/upload?mode={mode}")
-            assert resp.status_code == 200
-            assert f"tab: '{mode}'" in resp.text
+    def test_upload_page_selects_url_tab_from_mode_query(self, client):
+        resp = client.get("/upload?mode=url")
+
+        assert resp.status_code == 200
+        assert "tab: 'url'" in resp.text
+
+    def test_upload_page_folder_mode_lands_on_files_tab(self, client):
+        # Folders share the files drop zone now; older /upload?mode=folder
+        # links must still open it.
+        resp = client.get("/upload?mode=folder")
+
+        assert resp.status_code == 200
+        assert "tab: 'files'" in resp.text
+
+    def test_upload_page_sends_files_through_one_named_input(self, client):
+        html = client.get("/upload").text
+
+        assert html.count('name="files"') == 1
+        folder_input = re.search(r'<input type="file" id="upload-folder"[^>]*>', html, re.S).group(0)
+        assert "webkitdirectory" in folder_input
+        assert "name=" not in folder_input
+
+    def test_upload_page_file_pickers_are_reachable_by_keyboard(self, client):
+        """WCAG 2.1.1: each picker's input sits inside its label and stays focusable;
+        display:none (class "hidden") would take it out of the tab order."""
+        html = client.get("/upload").text
+
+        for input_id in ("upload-files", "upload-folder"):
+            picker = re.search(rf'<label class="btn[^"]*">(?:(?!</label>).)*id="{input_id}"[^>]*>', html, re.S)
+            assert picker, input_id
+            field = re.search(rf'<input type="file" id="{input_id}"[^>]*>', html, re.S).group(0)
+            assert 'class="sr-only"' in field
+            assert 'class="hidden"' not in field
+
+    def test_upload_page_states_the_limits_before_upload(self, client, settings):
+        html = client.get("/upload").text
+
+        assert f"一次最多 {MAX_BATCH_SIZE} 個" in html
+        assert f"maxBatch: {MAX_BATCH_SIZE}," in html
+
+    def test_upload_progress_is_shown_in_place_with_a_cancel(self, client):
+        html = client.get("/upload").text
+
+        assert ui_labels.UPLOAD_CANCEL in html
+        assert "cancelUpload()" in html
 
     def test_upload_page_falls_back_to_files_for_unknown_mode(self, client):
         """An unrecognised mode is a UX hint, not a hard error — fall back
@@ -1773,19 +1827,58 @@ class TestUploadRequestSizeLimit:
         assert resp.status_code == 302
         assert resp.headers["location"].startswith("/login")
 
-    def test_upload_page_explains_when_to_pick_auto_detect(self, client):
-        resp = client.get("/upload")
-        assert f'data-tip="{ui_labels.UPLOAD_LANGUAGE_HELP}"' in resp.text
-
-    def test_language_select_has_a_name_and_the_help_as_its_description(self, client):
-        # The tooltip text reaches screen readers only through the legend's CSS
-        # content, and the select had no accessible name of its own.
+    def test_language_options_say_when_to_pick_chinese_or_auto(self, client):
         html = client.get("/upload").text
-        select = re.search(r'<select name="language"[^>]*>', html).group(0)
-        assert f'aria-label="{ui_labels.UPLOAD_LANGUAGE}"' in select
-        assert 'aria-describedby="upload-language-help"' in select
-        assert f'<span id="upload-language-help" hidden>{ui_labels.UPLOAD_LANGUAGE_HELP}</span>' in html
-        assert html.count('aria-describedby="upload-language-help"') == 2
+
+        for code in ("zh", "auto"):
+            assert f">{ui_labels.UPLOAD_LANGUAGE_OPTIONS[code]}</option>" in html
+        assert "data-tip=" not in html
+
+    def test_language_select_is_named_by_a_visible_label(self, client):
+        html = client.get("/upload").text
+
+        assert '<label class="select-chip" for="upload-language">' in html
+        assert '<select id="upload-language" name="language">' in html
+
+    def test_upload_settings_are_labelled_checkboxes(self, client):
+        html = client.get("/upload").text
+
+        for name in ("enable_diarization", "convert_to_traditional", "llm_correction_enabled"):
+            assert re.search(rf'<label class="toggle-chip">\s*<input type="checkbox" name="{name}"', html)
+
+    def test_upload_page_has_no_scene_presets(self, client):
+        html = client.get("/upload").text
+
+        assert "applyPreset" not in html
+
+    def test_upload_page_states_why_a_setting_is_unavailable(self, client, app):
+        app.state.settings = app.state.settings.model_copy(update={"hf_token": "", "ollama_base_url": ""})
+
+        html = client.get("/upload").text
+
+        assert re.search(r'name="enable_diarization"[^>]*\sdisabled', html)
+        assert re.search(r'name="llm_correction_enabled"[^>]*\sdisabled', html)
+        assert ui_labels.UPLOAD_DIARIZATION_UNAVAILABLE in html
+        assert ui_labels.UPLOAD_LLM_CORRECTION_UNAVAILABLE in html
+
+    def test_upload_page_ties_each_unavailable_reason_to_its_setting(self, client, app):
+        app.state.settings = app.state.settings.model_copy(update={"hf_token": "", "ollama_base_url": ""})
+
+        html = client.get("/upload").text
+
+        for field, reason_id in (
+            ("enable_diarization", "diarization-unavailable"),
+            ("llm_correction_enabled", "llm-correction-unavailable"),
+        ):
+            assert re.search(rf'name="{field}"[^>]*aria-describedby="{reason_id}"', html)
+            assert f'id="{reason_id}"' in html
+
+    def test_speaker_count_offers_auto_and_every_allowed_count(self, client):
+        html = client.get("/upload").text
+
+        select = re.search(r'<select id="upload-num-speakers" name="num_speakers".*?</select>', html, re.S).group(0)
+        values = re.findall(r'<option value="(\d+)"', select)
+        assert values == [str(n) for n in range(MAX_NUM_SPEAKERS + 1)]
 
     def test_upload_page_exposes_both_caps_to_the_form(self, client, settings):
         resp = client.get("/upload")
