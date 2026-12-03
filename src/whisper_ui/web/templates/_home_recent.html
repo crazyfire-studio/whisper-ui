@@ -1,0 +1,40 @@
+{% from "_icons.html" import icon_chevron_right, icon_inbox %}
+{# Recently completed transcripts, or the empty state before the first job.
+   dashboard.html renders it in place and /dashboard/active sends it again
+   out of band (home_oob), so a job that finishes between polls moves here
+   from the in-progress section and the empty state leaves with the first
+   job. #}
+<div id="home-recent" class="contents"{% if home_oob %} hx-swap-oob="morph"{% endif %}>
+{% if recent_completed %}
+<section class="flex flex-col gap-3" aria-labelledby="recent-title">
+  <div class="flex flex-wrap items-baseline justify-between gap-2">
+    <h2 id="recent-title" class="text-lg font-medium">{{ labels.DASHBOARD_RECENT_SECTION }}</h2>
+    <a href="/jobs" class="link link-hover text-sm text-primary-text">{{ labels.HOME_ALL_TRANSCRIPTS }}</a>
+  </div>
+  <ul class="flex flex-col gap-1">
+    {% for job in recent_completed %}
+    <li>
+      <a href="/viewer/{{ job.id }}" class="flex items-center gap-3 p-3 rounded-box hover:bg-base-200 focus-visible:bg-base-200">
+        <span class="flex-1 min-w-0">
+          <span class="block font-medium break-words line-clamp-2">{{ job.filename }}</span>
+          <span class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            {% if job.duration %}<span class="tabular-nums">{{ job.duration|format_time }}</span>{% endif %}
+            <span>{{ job.updated_at|relative_time }}</span>
+            {% if job.quality_warning %}<span class="badge badge-xs badge-warning">{{ labels.JOBS_QUALITY_WARNING_BADGE }}</span>{% endif %}
+          </span>
+        </span>
+        {{ icon_chevron_right("w-4 h-4 text-muted shrink-0") }}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% elif not total_jobs %}
+<section class="card bg-base-100 border border-line">
+  <div class="card-body items-center text-center text-muted gap-3">
+    {{ icon_inbox("w-10 h-10") }}
+    <p>{{ labels.HOME_EMPTY }}</p>
+  </div>
+</section>
+{% endif %}
+</div>

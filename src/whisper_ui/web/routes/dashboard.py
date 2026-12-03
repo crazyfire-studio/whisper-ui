@@ -75,6 +75,11 @@ def _attention_context(db, owner_id: int | None) -> dict:
     }
 
 
+def _recent_context(db, owner_id: int | None) -> dict:
+    completed = db.list_jobs_filtered(status=JobStatus.COMPLETED.value, limit=_RECENT_SHOWN, owner_id=owner_id)
+    return {"recent_completed": completed}
+
+
 def _summary_context(db, owner_id: int | None) -> dict:
     """The figures of the summary strip, without the attention counts."""
     status_counts = db.get_status_counts(owner_id=owner_id)
@@ -97,9 +102,7 @@ async def dashboard_page(
         context={
             "active_page": "dashboard",
             **_summary_context(db, owner_id),
-            "recent_completed": db.list_jobs_filtered(
-                status=JobStatus.COMPLETED.value, limit=_RECENT_SHOWN, owner_id=owner_id
-            ),
+            **_recent_context(db, owner_id),
             **composer_context(settings, mode),
             **_attention_context(db, owner_id),
             **_active_context(db, redis, settings, owner_id),
@@ -117,18 +120,12 @@ async def dashboard_active_fragment(
         name="_dashboard_active.html",
         context={
             **_active_context(db, redis, settings, owner_id),
-            # The summary strip rides along out of band so its figures match.
+            # The summary strip, the attention list and the recent list ride
+            # along out of band, so a job that fails or finishes between polls
+            # shows up everywhere at once.
             **_summary_context(db, owner_id),
             **_attention_context(db, owner_id),
-            "summary_oob": True,
+            **_recent_context(db, owner_id),
+            "home_oob": True,
         },
-    )
-
-
-@router.get("/dashboard/attention", response_class=HTMLResponse)
-async def dashboard_attention_fragment(request: Request, db: DbDep, user: CurrentUserDep):
-    return templates.TemplateResponse(
-        request=request,
-        name="_home_attention.html",
-        context=_attention_context(db, owner_filter(user)),
     )
