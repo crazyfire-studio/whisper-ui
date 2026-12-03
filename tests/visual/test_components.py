@@ -10,7 +10,9 @@ cues that must not silently regress:
 * a popover spans the action row on phones and hangs off its button from md;
 * a timeline turn takes its speaker's color, and a speakerless one stays
   visible against the strip;
-* hiding a speaker hides their lines and fades their turns.
+* hiding a speaker hides their lines and fades their turns;
+* transcript search highlights matches in place, steps through them and
+  puts the text back when cleared.
 
 Like ``test_contrast.py`` this reads *rendered* sRGB colors (OKLCH lightness is
 not a reliable proxy), so it is the objective oracle for these CSS tokens.
@@ -101,6 +103,36 @@ def test_hiding_a_speaker_hides_their_lines_and_fades_their_turns(page: Page) ->
     assert not page.locator("#hidden-line").is_visible()
     assert page.locator("#shown-line").is_visible()
     assert page.locator("#faded-turn").evaluate("el => getComputedStyle(el).opacity") == "0.2"
+
+
+_SEARCH = """
+(query) => {
+  const search = window.transcriptSearch({count: '{n}/{total}', none: 'none', onEnter: 'enter'}, true);
+  search.query = query;
+  search.applySearch();
+  const first = search.countText();
+  search.step(1);
+  return {
+    first,
+    after: search.countText(),
+    marks: document.querySelectorAll('#search-lines mark').length,
+    current: document.querySelector('#search-lines mark.is-current').closest('.segment').dataset.start,
+    escaped: document.querySelector('#search-lines .segment-text').innerHTML,
+    cleared: (search.clearSearch(), document.querySelectorAll('#search-lines mark').length),
+  };
+}
+"""
+
+
+def test_transcript_search_highlights_and_steps_through_matches(page: Page) -> None:
+    page.goto(_HARNESS.resolve().as_uri())
+    result = page.evaluate(_SEARCH, "beta")
+    assert result["first"] == "1/2"
+    assert result["after"] == "2/2"
+    assert result["marks"] == 3
+    assert result["current"] == "9"
+    assert result["escaped"].endswith("beta</mark> &lt;b&gt;")
+    assert result["cleared"] == 0
 
 
 def test_a_file_picker_is_focusable_and_shows_its_focus_on_the_label(page: Page) -> None:

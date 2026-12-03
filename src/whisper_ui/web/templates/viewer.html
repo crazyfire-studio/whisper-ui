@@ -52,7 +52,8 @@
 {% if speaker_shares|length > 1 %}
 <aside class="v-side" aria-label="{{ labels.VIEWER_SPEAKERS }}">{% include "_viewer_speakers.html" %}</aside>
 {% endif %}
-<div class="v-main" x-data="viewerData({{ result.segments|length }})"
+{#- Single quotes: tojson output is only safe inside single-quoted attributes. #}
+<div class="v-main" x-data='viewerData({{ result.segments|length }}, {{ labels.VIEWER_SEARCH_TEXTS|tojson }}, {{ "false" if search_on_enter else "true" }})'
      x-init="initPlayer()"
 @keydown.window="
   const tag = document.activeElement.tagName;
@@ -70,22 +71,10 @@
   else if (!inField && ($event.key === 'j' || $event.key === 'J') && document.getElementById('media-player')) { $event.preventDefault(); seekDelta(-5); }
   else if (!inField && ($event.key === 'l' || $event.key === 'L') && document.getElementById('media-player')) { $event.preventDefault(); seekDelta(5); }
 ">
-  {# Search toolbar; the player holds the sticky slot. #}
+  {# Search, and the keyboard shortcuts; the player holds the sticky slot. #}
   <div class="border-b border-line pb-3 mb-4">
-    {% if search_disabled %}
-    {# Live search would lock up the browser tab on transcripts this large. #}
-    {{ alert('info', labels.VIEWER_SEARCH_DISABLED.format(count=result.segments|length), 'text-xs') }}
-    {% else %}
-    {# Search + keyboard shortcut hint #}
     <div class="flex flex-wrap items-center gap-2">
-      <div class="relative max-w-sm flex-1 min-w-[180px]">
-        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-muted">{{ icon_search("w-4 h-4") }}</span>
-        <input type="search" class="input input-sm w-full pl-9 pr-20" x-model="search"
-               placeholder="{{ labels.VIEWER_SEARCH_PLACEHOLDER }}">
-        <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted"
-              x-show="search"
-              x-text="matchCount + ' / {{ result.segments|length }}'"></span>
-      </div>
+      {% include "_transcript_search.html" %}
       <button type="button" class="btn btn-ghost btn-xs gap-1"
               :aria-expanded="shortcutsOpen.toString()"
               @click="shortcutsOpen = !shortcutsOpen">
@@ -96,6 +85,7 @@
     <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs mt-2 text-muted"
         x-show="shortcutsOpen" x-transition.opacity x-cloak>
       <div class="flex items-center gap-2"><kbd class="kbd kbd-xs">/</kbd><span>{{ labels.VIEWER_SHORTCUTS_FOCUS_SEARCH }}</span></div>
+      <div class="flex items-center gap-2"><kbd class="kbd kbd-xs">Enter</kbd><span>{{ labels.VIEWER_SHORTCUTS_MATCHES }}</span></div>
       <div class="flex items-center gap-2"><kbd class="kbd kbd-xs">↑</kbd><kbd class="kbd kbd-xs">↓</kbd><span>{{ labels.VIEWER_SHORTCUTS_NAV }}</span></div>
       <div class="flex items-center gap-2"><kbd class="kbd kbd-xs">C</kbd><span>{{ labels.VIEWER_SHORTCUTS_COPY }}</span></div>
       <div class="flex items-center gap-2"><kbd class="kbd kbd-xs">Esc</kbd><span>{{ labels.VIEWER_SHORTCUTS_CLEAR }}</span></div>
@@ -104,20 +94,12 @@
       <div class="flex items-center gap-2"><kbd class="kbd kbd-xs">J</kbd><kbd class="kbd kbd-xs">L</kbd><span>{{ labels.VIEWER_SHORTCUTS_SEEK }}</span></div>
       {% endif %}
     </dl>
-    {% endif %}
   </div>
 
   {% set copy_buttons = true %}
   {% include "_transcript_lines.html" %}
   {% if speaker_shares|length > 1 %}
   <p class="py-8 text-center text-muted" x-show="$store.viewer.hidden.length === {{ speaker_shares|length }}" x-cloak>{{ labels.VIEWER_ALL_SPEAKERS_HIDDEN }}</p>
-  {% endif %}
-  {% if not search_disabled %}
-  <p class="text-center py-8 text-muted"
-     x-show="search && matchCount === 0"
-     x-transition.opacity>
-    {{ labels.VIEWER_SEARCH_NO_RESULTS }}
-  </p>
   {% endif %}
 </div>
 </div>
@@ -148,20 +130,18 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', path='transcript.js') }}"></script>
 <script nonce="{{ csp_nonce }}">
-window.viewerData = function(segmentCount) {
-  return {
-    search: '',
+window.viewerData = function(segmentCount, searchTexts, liveSearch) {
+  return Object.assign(window.transcriptSearch(searchTexts, liveSearch), {
     activeIndex: 0,
     shortcutsOpen: false,
     currentSegIdx: -1,
     _segments: [],
     _lastScrollTime: 0,
-    _segmentCount: segmentCount,
-    get matchCount() {
-      if (!this.search) return this._segmentCount;
-      var q = this.search.toLowerCase();
-      return Array.from(document.querySelectorAll('.segment[data-text]')).filter(function(el) { return el.dataset.text.includes(q); }).length;
+    init() {
+      // Hiding or showing a speaker changes which lines can match.
+      this.$watch('$store.viewer.hidden', () => { if (this.applied) this.applySearch(); });
     },
     _visibleSegments() {
       return Array.from(document.querySelectorAll('.segment')).filter(function(el) { return el.offsetParent !== null; });
@@ -186,7 +166,6 @@ window.viewerData = function(segmentCount) {
         window.whisperCopy(text);
       }
     },
-    clearSearch() { this.search = ''; },
     initPlayer() {
       var player = document.getElementById('media-player');
       if (!player) return;
@@ -232,7 +211,7 @@ window.viewerData = function(segmentCount) {
       if (!player) return;
       player.currentTime = Math.max(0, player.currentTime + delta);
     }
-  };
+  });
 };
 
 // Idempotent, like the jobSelection store: an htmx history restore re-runs
@@ -243,6 +222,8 @@ function registerViewerStore() {
     follow: true,
     // Color classes of the speakers whose lines are hidden.
     hidden: [],
+    // Start times of the search matches, marked on the timeline.
+    hits: [],
     toggleSpeaker(key) {
       var i = this.hidden.indexOf(key);
       if (i >= 0) this.hidden.splice(i, 1); else this.hidden.push(key);
@@ -314,23 +295,6 @@ window.viewerPlayer = function(duration) {
 };
 
 (function() {
-  var escapeHtml = function(s) { return String(s).replace(/[&<>"']/g, function(c) {
-    return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
-  }); };
-  var escapeRegex = function(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
-  window.whisperHighlight = function(text, query) {
-    if (!query) return escapeHtml(text);
-    var q = String(query).trim();
-    if (!q) return escapeHtml(text);
-    try {
-      var parts = text.split(new RegExp('(' + escapeRegex(q) + ')', 'gi'));
-      return parts.map(function(part, i) {
-        return i % 2 === 0 ? escapeHtml(part) : '<mark>' + escapeHtml(part) + '</mark>';
-      }).join('');
-    } catch (_) {
-      return escapeHtml(text);
-    }
-  };
   window.whisperCopy = function(text) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       return navigator.clipboard.writeText(text);

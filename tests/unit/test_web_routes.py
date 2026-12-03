@@ -1315,45 +1315,55 @@ class TestViewerRoutes:
         assert resp.status_code == 200
         assert "test.mp3" in resp.text
 
-    def test_viewer_disables_search_for_huge_transcript(self, client, db, filestore):
+    def test_viewer_searches_a_huge_transcript_on_enter(self, client, db, filestore):
         from whisper_ui.core.constants import VIEWER_SEARCH_SEGMENT_LIMIT
 
-        big_segments = [
+        segments = [
             Segment(start=float(i), end=float(i + 1), text=f"seg{i}") for i in range(VIEWER_SEARCH_SEGMENT_LIMIT + 1)
         ]
-        result = TranscriptResult(segments=big_segments, language="zh", duration=float(len(big_segments)))
-        job = Job(filename="huge.mp3", status=JobStatus.COMPLETED, language="zh")
-        result_path = filestore.save_result(job.id, result)
-        job.result_path = str(result_path)
-        db.insert_job(job)
+        job = _create_transcript(db, filestore, segments)
 
         resp = client.get(f"/viewer/{job.id}")
+
         assert resp.status_code == 200
-        assert "已停用即時搜尋" in resp.text
-        assert 'placeholder="輸入關鍵字篩選' not in resp.text
-        # Search is disabled for performance, so the per-segment data-raw copy
-        # and x-html highlight eval must be skipped — but the text still renders
-        # server-side so it stays visible.
-        assert "data-raw=" not in resp.text
-        assert ">seg0</span>" in resp.text
+        assert "}, false)'" in resp.text
+        assert ui_labels.VIEWER_SEARCH_TEXTS["onEnter"] in resp.text
+        assert '<span class="segment-text">seg0</span>' in resp.text
 
-    def test_viewer_keeps_search_under_limit(self, client, db, filestore):
-        from whisper_ui.core.constants import VIEWER_SEARCH_SEGMENT_LIMIT
+    def test_search_enter_leaves_input_method_composition_alone(self, client, db, filestore):
+        """Confirming a Chinese input method's candidate sends Enter; it must not
+        run the search or move to a match. Both pages share the controls."""
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+        db.set_share_token(job.id, "test-share-token-not-real")
 
-        small_segments = [
-            Segment(start=float(i), end=float(i + 1), text=f"seg{i}")
-            for i in range(min(10, VIEWER_SEARCH_SEGMENT_LIMIT))
+        for path in (f"/viewer/{job.id}", "/shared/test-share-token-not-real"):
+            html = client.get(path).text
+            handler = re.search(r'@keydown\.enter="([^"]*)"', html).group(1)
+            assert "!$event.isComposing && $event.keyCode !== 229" in handler
+            assert "@keydown.enter.prevent" not in html
+
+    def test_viewer_searches_as_you_type_under_the_limit(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert "}, true)'" in resp.text
+        assert f'placeholder="{ui_labels.VIEWER_SEARCH_PLACEHOLDER}"' in resp.text
+        assert ui_labels.VIEWER_SEARCH_TEXTS["onEnter"] not in resp.text
+        assert "/static/transcript.js" in resp.text
+
+    def test_viewer_names_a_speaker_where_their_turn_starts(self, client, db, filestore):
+        segments = [
+            Segment(start=0.0, end=1.0, text="a", speaker="SPEAKER_00"),
+            Segment(start=1.0, end=2.0, text="b", speaker="SPEAKER_00"),
+            Segment(start=2.0, end=3.0, text="c", speaker="SPEAKER_01"),
         ]
-        result = TranscriptResult(segments=small_segments, language="zh", duration=10.0)
-        job = Job(filename="small.mp3", status=JobStatus.COMPLETED, language="zh")
-        result_path = filestore.save_result(job.id, result)
-        job.result_path = str(result_path)
-        db.insert_job(job)
+        job = _create_transcript(db, filestore, segments)
 
         resp = client.get(f"/viewer/{job.id}")
-        assert resp.status_code == 200
-        assert 'placeholder="輸入關鍵字篩選' in resp.text
-        assert "已停用即時搜尋" not in resp.text
+
+        assert resp.text.count("</svg>SPEAKER_00</strong>") == 1
+        assert resp.text.count("</svg>SPEAKER_01</strong>") == 1
 
     def test_viewer_not_found(self, client):
         resp = client.get("/viewer/00000000000000000000000000000000")
@@ -1389,14 +1399,11 @@ class TestViewerRoutes:
         assert f"/viewer/{job.id}/media" not in resp.text
 
     def test_viewer_renders_segment_text_server_side(self, client, db, filestore):
-        """Regression: transcript text must render as server-side element content,
-        not only inside a client-side ``x-html`` attribute.
+        """Regression: transcript text must render as server-side element content.
 
-        v2.3.0 rendered text via ``x-html="whisperHighlight({{ seg.text|tojson }},
-        ...)"``. ``tojson`` emits a double-quoted JSON string, which closed the
-        double-quoted attribute early and left the expression malformed, so the
-        text never rendered whenever Alpine evaluated it. The text must appear as
-        visible element body, independent of JS."""
+        v2.3.0 rendered text only through a client-side x-html attribute whose
+        tojson quoting broke it. Search now highlights the rendered text in
+        place, so the text must always be in the HTML, independent of JS."""
         marker = "逐字稿可見內容XYZ"
         result = TranscriptResult(
             segments=[Segment(start=0.0, end=1.0, text=marker, speaker="SPEAKER_00")],
@@ -1411,9 +1418,7 @@ class TestViewerRoutes:
         resp = client.get(f"/viewer/{job.id}")
 
         assert resp.status_code == 200
-        assert f">{marker}</span>" in resp.text
-        # Search is enabled under the limit, so the highlight path is wired up.
-        assert "data-raw=" in resp.text
+        assert f'<span class="segment-text">{marker}</span>' in resp.text
 
     def test_viewer_segment_copy_button_is_keyboard_reachable(self, client, db, filestore):
         """Regression for WCAG 2.1.1 + 1.4.13 (plan §4 P0): the per-segment
@@ -1859,6 +1864,8 @@ class TestShareRoutes:
         assert 'class="segment group' in resp.text
         assert 'id="speaker-mark-1"' in resp.text
         assert ui_labels.VIEWER_COPY_SEGMENT not in resp.text
+        assert 'role="search"' in resp.text
+        assert "/static/transcript.js" in resp.text
 
     def test_shared_viewer_unknown_token_returns_404(self, app):
         from fastapi.testclient import TestClient

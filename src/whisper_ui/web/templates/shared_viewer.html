@@ -11,19 +11,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+  <script src="{{ url_for('static', path='transcript.js') }}"></script>
   <script nonce="{{ csp_nonce }}">
-  window.sharedViewerData = function(segmentCount) {
-    return {
-      search: '',
+  window.sharedViewerData = function(searchTexts, liveSearch) {
+    return Object.assign(window.transcriptSearch(searchTexts, liveSearch), {
       currentSegIdx: -1,
       _segments: [],
       _lastScrollTime: 0,
-      _segmentCount: segmentCount,
-      get matchCount() {
-        if (!this.search) return this._segmentCount;
-        var q = this.search.toLowerCase();
-        return Array.from(document.querySelectorAll('.segment[data-text]')).filter(function(el) { return el.dataset.text.includes(q); }).length;
-      },
       initPlayer() {
         var player = document.getElementById('media-player');
         if (!player) return;
@@ -69,28 +63,9 @@
         if (!player) return;
         player.currentTime = Math.max(0, player.currentTime + delta);
       }
-    };
+    });
   };
 
-  (function() {
-    var escapeHtml = function(s) { return String(s).replace(/[&<>"']/g, function(c) {
-      return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
-    }); };
-    var escapeRegex = function(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
-    window.whisperHighlight = function(text, query) {
-      if (!query) return escapeHtml(text);
-      var q = String(query).trim();
-      if (!q) return escapeHtml(text);
-      try {
-        var parts = text.split(new RegExp('(' + escapeRegex(q) + ')', 'gi'));
-        return parts.map(function(part, i) {
-          return i % 2 === 0 ? escapeHtml(part) : '<mark>' + escapeHtml(part) + '</mark>';
-        }).join('');
-      } catch (_) {
-        return escapeHtml(text);
-      }
-    };
-  })();
   </script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"
           integrity="sha384-X9kJyAubVxnP0hcA+AMMs21U445qsnqhnUF8EBlEpP3a42Kh/JwWjlv2ZcvGfphb"
@@ -130,7 +105,7 @@
     {% if result.segments %}
     {{ speaker_mark_defs() }}
     <div class="{{ 'has-player' if media_available else '' }}"
-         x-data="sharedViewerData({{ result.segments|length }})"
+         x-data='sharedViewerData({{ labels.VIEWER_SEARCH_TEXTS|tojson }}, {{ "false" if search_on_enter else "true" }})'
          x-init="initPlayer()"
          @keydown.window="
            const tag = document.activeElement.tagName;
@@ -140,30 +115,11 @@
            else if (!inField && ($event.key === 'l' || $event.key === 'L') && document.getElementById('media-player')) { $event.preventDefault(); seekDelta(5); }
          ">
 
-      {# Search #}
-      {% if not search_disabled %}
       <div class="sticky top-0 z-10 bg-base-100 border-b border-line pb-3 mb-4 pt-2">
-        <div class="relative max-w-sm">
-          <span class="absolute left-3 top-1/2 -translate-y-1/2 text-muted">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          </span>
-          <input type="search" class="input input-sm w-full pl-9 pr-20" x-model="search"
-                 placeholder="{{ labels.VIEWER_SEARCH_PLACEHOLDER }}">
-          <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted"
-                x-show="search"
-                x-text="matchCount + ' / {{ result.segments|length }}'"></span>
-        </div>
+        {% include "_transcript_search.html" %}
       </div>
-      {% endif %}
 
       {% include "_transcript_lines.html" %}
-      {% if not search_disabled %}
-      <p class="text-center py-8 text-muted"
-         x-show="search && matchCount === 0"
-         x-transition.opacity>
-        {{ labels.VIEWER_SEARCH_NO_RESULTS }}
-      </p>
-      {% endif %}
     </div>
     {% else %}
     <p class="text-sm text-muted">{{ labels.VIEWER_NO_SEGMENTS }}</p>

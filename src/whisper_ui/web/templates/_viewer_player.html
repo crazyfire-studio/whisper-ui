@@ -33,6 +33,9 @@
     {%- for turn in timeline %}
     <span class="player-turn {{ turn.color_class }}" style="left: {{ turn.left }}%; width: max(1px, calc({{ turn.width }}% - 2px))"></span>
     {%- endfor %}
+    <template x-for="(hit, i) in $store.viewer.hits" :key="i">
+      <span class="player-hit" :style="'left: ' + (duration ? hit / duration * 100 : 0) + '%'"></span>
+    </template>
     <span class="player-head" :style="'left: ' + (duration ? t / duration * 100 : 0) + '%'"></span>
   </div>
 
