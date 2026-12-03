@@ -42,7 +42,7 @@
         <span class="quick-tile">{{ icon_file_audio("w-5 h-5") }}</span>
         <div class="flex-1 min-w-0">
           <div class="font-medium">{{ labels.DASHBOARD_QUICK_ACTION_FILE }}</div>
-          <div class="text-xs opacity-60 truncate">{{ labels.DASHBOARD_QUICK_ACTION_FILE_DESC }}</div>
+          <div class="text-xs text-muted truncate">{{ labels.DASHBOARD_QUICK_ACTION_FILE_DESC }}</div>
         </div>
       </div>
     </div>
@@ -55,7 +55,7 @@
         <span class="quick-tile">{{ icon_folder_open("w-5 h-5") }}</span>
         <div class="flex-1 min-w-0">
           <div class="font-medium">{{ labels.DASHBOARD_QUICK_ACTION_FOLDER }}</div>
-          <div class="text-xs opacity-60 truncate">{{ labels.DASHBOARD_QUICK_ACTION_FOLDER_DESC }}</div>
+          <div class="text-xs text-muted truncate">{{ labels.DASHBOARD_QUICK_ACTION_FOLDER_DESC }}</div>
         </div>
       </div>
     </div>
@@ -68,7 +68,7 @@
         <span class="quick-tile">{{ icon_link("w-5 h-5") }}</span>
         <div class="flex-1 min-w-0">
           <div class="font-medium">{{ labels.DASHBOARD_QUICK_ACTION_URL }}</div>
-          <div class="text-xs opacity-60 truncate">{{ labels.DASHBOARD_QUICK_ACTION_URL_DESC }}</div>
+          <div class="text-xs text-muted truncate">{{ labels.DASHBOARD_QUICK_ACTION_URL_DESC }}</div>
         </div>
       </div>
     </div>
@@ -88,7 +88,7 @@
 <section class="mb-8">
   <div class="flex items-center justify-between mb-2">
     <h2 class="text-lg font-medium">{{ labels.DASHBOARD_SPARKLINE_TITLE }}</h2>
-    <span class="text-sm opacity-60">{{ completed_by_day|sum }}</span>
+    <span class="text-sm text-muted">{{ completed_by_day|sum }}</span>
   </div>
   <svg viewBox="0 0 {{ _width }} {{ _height }}" width="{{ _width }}" height="{{ _height }}"
        preserveAspectRatio="none" aria-hidden="true"
@@ -124,14 +124,14 @@
         <div class="flex items-center justify-between gap-4">
           <div class="flex-1 min-w-0">
             <div class="font-medium truncate">{{ job.filename }}</div>
-            <div class="text-sm opacity-60">
+            <div class="text-sm text-muted">
               {% if job.duration %}{{ (job.duration // 60)|int }}分{{ (job.duration % 60)|int }}秒{% endif %}
               <span class="mx-1">|</span>
               {{ job.created_at|relative_time }}
             </div>
           </div>
           <div class="flex-shrink-0">
-            {{ icon_eye("w-4 h-4 opacity-40") }}
+            {{ icon_eye("w-4 h-4 text-muted") }}
           </div>
         </div>
       </div>
@@ -152,12 +152,12 @@
         <span class="pt-0.5">{{ labels.DASHBOARD_ONBOARDING_STEP1 }}</span>
       </li>
       <li class="flex gap-3">
-        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-base-300 text-sm font-medium flex items-center justify-center opacity-80">2</span>
-        <span class="pt-0.5 opacity-80">{{ labels.DASHBOARD_ONBOARDING_STEP2 }}</span>
+        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-base-300 text-sm font-medium flex items-center justify-center text-muted">2</span>
+        <span class="pt-0.5 text-muted">{{ labels.DASHBOARD_ONBOARDING_STEP2 }}</span>
       </li>
       <li class="flex gap-3">
-        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-base-300 text-sm font-medium flex items-center justify-center opacity-80">3</span>
-        <span class="pt-0.5 opacity-80">{{ labels.DASHBOARD_ONBOARDING_STEP3 }}</span>
+        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-base-300 text-sm font-medium flex items-center justify-center text-muted">3</span>
+        <span class="pt-0.5 text-muted">{{ labels.DASHBOARD_ONBOARDING_STEP3 }}</span>
       </li>
     </ol>
     <a href="/upload?mode=files"

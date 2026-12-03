@@ -94,7 +94,7 @@
   {# Current user + logout — only rendered when a user is on request.state. #}
   {% if request.state and request.state.user %}
   <div class="p-4 border-t border-line">
-    <div class="sidebar-collapsible hidden lg:block text-xs opacity-70 mb-2 truncate" title="{{ request.state.user.username }}">
+    <div class="sidebar-collapsible hidden lg:block text-xs text-muted mb-2 truncate" title="{{ request.state.user.username }}">
       {{ labels.AUTH_SIGNED_IN_AS.format(username=request.state.user.username) }}
       {% if request.state.user.is_admin %}
       <span class="badge badge-sm badge-primary ml-1">{{ labels.AUTH_ADMIN_BADGE }}</span>

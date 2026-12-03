@@ -18,18 +18,20 @@
   --color-accent-content: oklch(20% 0.05 80);
   --color-neutral: oklch(40% 0.03 260);
   --color-neutral-content: oklch(95% 0.01 260);
+  /* Neutrals carry a slight teal bias toward the primary. base-content on
+     base-100 is 16:1; every *-content below clears 4.5:1 on its fill. */
   --color-base-100: oklch(100% 0 0);
-  --color-base-200: oklch(97% 0.005 260);
-  --color-base-300: oklch(93% 0.01 260);
-  --color-base-content: oklch(25% 0.02 260);
-  --color-info: oklch(62% 0.15 240);
-  --color-info-content: oklch(98% 0.01 240);
+  --color-base-200: oklch(97.5% 0.004 200);
+  --color-base-300: oklch(95.5% 0.006 200);
+  --color-base-content: oklch(24% 0.015 230);
+  --color-info: oklch(52% 0.14 250);
+  --color-info-content: oklch(99% 0.01 250);
   --color-success: oklch(52% 0.13 168);
-  --color-success-content: oklch(98% 0.01 168);
-  --color-warning: oklch(72% 0.18 80);
-  --color-warning-content: oklch(20% 0.05 80);
-  --color-error: oklch(58% 0.2 25);
-  --color-error-content: oklch(98% 0.01 25);
+  --color-success-content: oklch(99% 0.01 168);
+  --color-warning: oklch(72% 0.16 75);
+  --color-warning-content: oklch(22% 0.05 75);
+  --color-error: oklch(52% 0.19 25);
+  --color-error-content: oklch(99% 0.005 25);
   --radius-selector: 0.5rem;
   --radius-field: 0.5rem;
   --radius-box: 0.5rem;
@@ -45,6 +47,13 @@
      data-theme and inside a nested [data-theme="whisper-light"] subtree. */
   --whisper-line: oklch(80% 0.01 260); /* card/divider border; see border-line */
   --whisper-loader: oklch(52% 0.13 168); /* #page-loader progress bar */
+  /* Secondary text as a real color instead of opacity-N on base-content,
+     which fell to 2.4-4.3:1. 6.1:1 on base-200, 5.7:1 on base-300. */
+  --whisper-text-muted: oklch(48% 0.015 230);
+  /* Boundaries of inputs and other controls (WCAG 1.4.11 asks 3:1). */
+  --whisper-line-strong: oklch(62% 0.012 210);
+  /* Warning as text: the amber warning fill is a background, 2.5:1 as text. */
+  --whisper-warning-text: oklch(50% 0.11 65);
   --speaker-1: oklch(55% 0.2 240);
   --speaker-2: oklch(55% 0.2 25);
   --speaker-3: oklch(55% 0.2 168);
@@ -61,26 +70,28 @@
   default: false;
   prefersdark: true;
   color-scheme: dark;
-  --color-primary: oklch(65% 0.14 168);
-  --color-primary-content: oklch(98% 0.01 168);
+  /* A light primary with dark content: white on the old oklch(65%) primary
+     measured 2.8:1. */
+  --color-primary: oklch(74% 0.12 168);
+  --color-primary-content: oklch(20% 0.03 168);
   --color-secondary: oklch(68% 0.14 240);
   --color-secondary-content: oklch(98% 0.01 240);
   --color-accent: oklch(75% 0.16 80);
   --color-accent-content: oklch(20% 0.05 80);
   --color-neutral: oklch(55% 0.03 260);
   --color-neutral-content: oklch(90% 0.01 260);
-  --color-base-100: oklch(22% 0.02 260);
-  --color-base-200: oklch(18% 0.02 260);
-  --color-base-300: oklch(15% 0.02 260);
-  --color-base-content: oklch(90% 0.01 260);
-  --color-info: oklch(68% 0.15 240);
-  --color-info-content: oklch(98% 0.01 240);
-  --color-success: oklch(65% 0.14 168);
-  --color-success-content: oklch(98% 0.01 168);
-  --color-warning: oklch(78% 0.18 80);
-  --color-warning-content: oklch(20% 0.05 80);
-  --color-error: oklch(65% 0.2 25);
-  --color-error-content: oklch(98% 0.01 25);
+  --color-base-100: oklch(21% 0.012 220);
+  --color-base-200: oklch(17% 0.01 220);
+  --color-base-300: oklch(15% 0.01 220);
+  --color-base-content: oklch(94% 0.006 220);
+  --color-info: oklch(74% 0.11 250);
+  --color-info-content: oklch(20% 0.03 250);
+  --color-success: oklch(74% 0.12 168);
+  --color-success-content: oklch(20% 0.03 168);
+  --color-warning: oklch(80% 0.14 80);
+  --color-warning-content: oklch(22% 0.05 80);
+  --color-error: oklch(70% 0.16 25);
+  --color-error-content: oklch(18% 0.02 25);
   --radius-selector: 0.5rem;
   --radius-field: 0.5rem;
   --radius-box: 0.5rem;
@@ -91,7 +102,10 @@
   --noise: 0;
   /* Dark counterparts of the custom tokens (see the light theme block). */
   --whisper-line: oklch(42% 0.02 260);
-  --whisper-loader: oklch(65% 0.14 168);
+  --whisper-loader: oklch(74% 0.12 168);
+  --whisper-text-muted: oklch(74% 0.012 220);
+  --whisper-line-strong: oklch(55% 0.015 220);
+  --whisper-warning-text: oklch(82% 0.13 80);
   --speaker-1: oklch(75% 0.15 240);
   --speaker-2: oklch(75% 0.15 25);
   --speaker-3: oklch(75% 0.15 168);
@@ -115,6 +129,16 @@
    tests/visual (OKLCH lightness is not WCAG luminance). */
 @theme inline {
   --color-line: var(--whisper-line);
+  --color-line-strong: var(--whisper-line-strong);
+  --color-muted: var(--whisper-text-muted);
+  --color-warning-text: var(--whisper-warning-text);
+}
+
+/* Control boundaries: daisyUI draws them at 20% base-content (about 1.4:1).
+   Unlayered, so it beats the daisyUI layer; scoped to the unfocused state so
+   daisyUI's own focus color still applies. */
+:where(.input, .select, .textarea):not(:focus, :focus-within) {
+  --input-color: var(--color-line-strong);
 }
 
 /* htmx transition classes */
@@ -138,18 +162,19 @@
   width: 0;
 }
 
-/* Status accent border colors for job cards */
+/* Status accent border colors for job cards, from the theme's status fills so
+   they follow light/dark. Queued is neutral; only processing is blue. */
 .border-status-queued {
-  border-left-color: oklch(62% 0.15 240);
+  border-left-color: var(--color-line-strong);
 }
 .border-status-processing {
-  border-left-color: oklch(72% 0.18 80);
+  border-left-color: var(--color-info);
 }
 .border-status-completed {
-  border-left-color: oklch(52% 0.13 168);
+  border-left-color: var(--color-success);
 }
 .border-status-failed {
-  border-left-color: oklch(58% 0.2 25);
+  border-left-color: var(--color-error);
 }
 
 /* Alert accent bar — a left bar (position + width) layered on the daisyUI soft
@@ -474,9 +499,5 @@ dialog {
   .btn-sm, .btn-xs {
     min-height: 44px;
     min-width: 44px;
-  }
-  /* Show segment copy buttons on touch devices (no hover) */
-  .segment .btn-ghost.btn-xs {
-    opacity: 0.5;
   }
 }

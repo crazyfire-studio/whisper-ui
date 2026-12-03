@@ -107,7 +107,7 @@
     {% if result.duration > 0 %}
     {% set minutes = (result.duration // 60)|int %}
     {% set seconds = (result.duration % 60)|int %}
-    <p class="text-sm opacity-50 mb-4">{{ labels.VIEWER_METADATA.format(minutes=minutes, seconds=seconds, segments=result.segments|length, language=result.language) }}</p>
+    <p class="text-sm text-muted mb-4">{{ labels.VIEWER_METADATA.format(minutes=minutes, seconds=seconds, segments=result.segments|length, language=result.language) }}</p>
     {% endif %}
 
     {% if media_available %}
@@ -143,12 +143,12 @@
       {% if result.segments|length <= 5000 %}
       <div class="sticky top-0 z-10 bg-base-100 border-b border-line pb-3 mb-4 pt-2">
         <div class="relative max-w-sm">
-          <span class="absolute left-3 top-1/2 -translate-y-1/2 opacity-40">
+          <span class="absolute left-3 top-1/2 -translate-y-1/2 text-muted">
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           </span>
           <input type="search" class="input input-sm w-full pl-9 pr-20" x-model="search"
                  placeholder="{{ labels.VIEWER_SEARCH_PLACEHOLDER }}">
-          <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs opacity-40"
+          <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted"
                 x-show="search"
                 x-text="matchCount + ' / {{ result.segments|length }}'"></span>
         </div>
@@ -167,11 +167,11 @@
              x-show="!search || $el.dataset.text.includes(search.toLowerCase())"
              x-transition.opacity{% endif %}>
           {% if media_available %}
-          <button type="button" class="timestamp-btn text-xs font-mono opacity-40 whitespace-nowrap pt-0.5"
+          <button type="button" class="timestamp-btn text-xs font-mono text-muted whitespace-nowrap pt-0.5"
                   title="{{ labels.VIEWER_SEEK_TO }}"
                   @click="seekTo({{ seg.start }})">{{ seg.start|format_time }}</button>
           {% else %}
-          <code class="text-xs font-mono opacity-40 whitespace-nowrap pt-0.5">{{ seg.start|format_time }}</code>
+          <code class="text-xs font-mono text-muted whitespace-nowrap pt-0.5">{{ seg.start|format_time }}</code>
           {% endif %}
           <div class="flex-1 min-w-0">
             {% if seg.speaker %}
@@ -189,7 +189,7 @@
         {% endfor %}
       </div>
       {% if result.segments|length <= 5000 %}
-      <p class="text-center py-8 opacity-50"
+      <p class="text-center py-8 text-muted"
          x-show="search && matchCount === 0"
          x-transition.opacity>
         {{ labels.VIEWER_SEARCH_NO_RESULTS }}
@@ -197,10 +197,10 @@
       {% endif %}
     </div>
     {% else %}
-    <p class="text-sm opacity-50">{{ labels.VIEWER_NO_SEGMENTS }}</p>
+    <p class="text-sm text-muted">{{ labels.VIEWER_NO_SEGMENTS }}</p>
     {% endif %}
 
-    <div class="text-center mt-8 opacity-40 text-xs">
+    <div class="text-center mt-8 text-muted text-xs">
       Whisper UI
     </div>
   </div>
