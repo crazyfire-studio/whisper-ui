@@ -207,6 +207,20 @@ class JobDatabase:
         ).fetchall()
         return [_row_to_job(r) for r in rows]
 
+    def list_recently_finished(self, *, status: str, limit: int, owner_id: int | None = None) -> list[Job]:
+        """List jobs in a finished ``status``, the latest to finish first.
+
+        A finished job's ``updated_at`` is when it finished (see
+        :meth:`set_share_token`), so a job submitted early that ran long still
+        comes before shorter ones submitted after it.
+        """
+        clauses, params = _job_filter(status=status, owner_id=owner_id)
+        rows = self._conn.execute(
+            f"SELECT * FROM jobs WHERE {' AND '.join(clauses)} ORDER BY updated_at DESC LIMIT ?",
+            (*params, limit),
+        ).fetchall()
+        return [_row_to_job(r) for r in rows]
+
     def list_stale_active_job_ids(self, timeout_seconds: int) -> list[str]:
         """Return ids of QUEUED/PROCESSING jobs whose updated_at is older than the timeout.
 
@@ -457,6 +471,26 @@ class JobDatabase:
             DaySummary(day=day, completed=completed, failed=failed, completed_audio_seconds=seconds)
             for day, (completed, failed, seconds) in totals.items()
         ]
+
+    def _quality_warning_filter(self, since_iso: str, owner_id: int | None) -> tuple[str, list[object]]:
+        clauses, params = _job_filter(status=JobStatus.COMPLETED.value, owner_id=owner_id)
+        clauses += ["quality_warning IS NOT NULL", "updated_at >= ?"]
+        params.append(since_iso)
+        return " AND ".join(clauses), params
+
+    def list_quality_warnings_since(self, since_iso: str, *, limit: int, owner_id: int | None = None) -> list[Job]:
+        """List completed jobs flagged with a quality warning since ``since_iso``, newest first."""
+        where, params = self._quality_warning_filter(since_iso, owner_id)
+        rows = self._conn.execute(
+            f"SELECT * FROM jobs WHERE {where} ORDER BY updated_at DESC LIMIT ?",
+            (*params, limit),
+        ).fetchall()
+        return [_row_to_job(r) for r in rows]
+
+    def count_quality_warnings_since(self, since_iso: str, *, owner_id: int | None = None) -> int:
+        """Count completed jobs flagged with a quality warning since ``since_iso``."""
+        where, params = self._quality_warning_filter(since_iso, owner_id)
+        return self._conn.execute(f"SELECT COUNT(*) FROM jobs WHERE {where}", params).fetchone()[0]
 
     def has_active_jobs(self, *, owner_id: int | None = None) -> bool:
         if owner_id is not None:

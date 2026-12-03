@@ -1,4 +1,4 @@
-{% from "_icons.html" import icon_home, icon_upload, icon_list, icon_sun, icon_moon, icon_panel_left, icon_log_out %}
+{% from "_icons.html" import icon_home, icon_list, icon_sun, icon_moon, icon_panel_left, icon_log_out %}
 {# Desktop sidebar (>= lg) and tablet icon rail (md-lg) #}
 <div class="flex flex-col h-full bg-base-200">
   {# Logo: mark on rail; mark + wordmark on full sidebar #}
@@ -29,7 +29,6 @@
     <ul class="menu gap-1 px-2">
       <li>
         <a href="/"
-           hx-boost="true" hx-target="#page-content" hx-select="#page-content" hx-swap="outerHTML transition:true"
            :class="{ 'menu-active': $store.nav.activePage === 'dashboard' }"
            title="{{ labels.NAV_DASHBOARD }}">
           {{ icon_home("w-5 h-5 shrink-0") }}
@@ -37,17 +36,7 @@
         </a>
       </li>
       <li>
-        <a href="/upload"
-           hx-boost="true" hx-target="#page-content" hx-select="#page-content" hx-swap="outerHTML transition:true"
-           :class="{ 'menu-active': $store.nav.activePage === 'upload' }"
-           title="{{ labels.NAV_UPLOAD }}">
-          {{ icon_upload("w-5 h-5 shrink-0") }}
-          <span class="sidebar-label sr-only lg:not-sr-only">{{ labels.NAV_UPLOAD }}</span>
-        </a>
-      </li>
-      <li>
         <a href="/jobs"
-           hx-boost="true" hx-target="#page-content" hx-select="#page-content" hx-swap="outerHTML transition:true"
            :class="{ 'menu-active': $store.nav.activePage === 'jobs' }"
            title="{{ labels.NAV_JOBS }}">
           {{ icon_list("w-5 h-5 shrink-0") }}
@@ -57,7 +46,6 @@
       {% if request.state and request.state.user and request.state.user.is_admin %}
       <li>
         <a href="/admin/users"
-           hx-boost="true" hx-target="#page-content" hx-select="#page-content" hx-swap="outerHTML transition:true"
            :class="{ 'menu-active': $store.nav.activePage === 'admin_users' }"
            title="{{ labels.ADMIN_NAV_USERS }}">
           {{ icon_list("w-5 h-5 shrink-0") }}
@@ -66,7 +54,6 @@
       </li>
       <li>
         <a href="/admin/jobs"
-           hx-boost="true" hx-target="#page-content" hx-select="#page-content" hx-swap="outerHTML transition:true"
            :class="{ 'menu-active': $store.nav.activePage === 'admin_jobs' }"
            title="{{ labels.ADMIN_NAV_JOBS }}">
           {{ icon_list("w-5 h-5 shrink-0") }}

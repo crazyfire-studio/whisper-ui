@@ -14,7 +14,7 @@
    within one tick of the slow cadence, not stuck at that interval forever. #}
 <div id="dashboard-active" data-quiet-poll
      hx-get="/dashboard/active"
-     hx-trigger="every {% if active_jobs %}5s{% else %}30s{% endif %}"
+     hx-trigger="every {% if active_jobs %}5s{% else %}30s{% endif %}, refreshJobList from:body"
      hx-swap="morph:outerHTML">
   {% if active_jobs %}
   <section class="mb-8">
@@ -98,3 +98,4 @@
   </section>
   {% endif %}
 </div>
+{% if home_oob %}{% include "_home_strip.html" %}{% include "_home_attention.html" %}{% include "_home_recent.html" %}{% endif %}

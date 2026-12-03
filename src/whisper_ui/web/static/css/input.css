@@ -57,6 +57,12 @@
   /* Selected state: a soft primary fill with primary text, 6.1:1. */
   --whisper-primary-soft: oklch(95.5% 0.03 168);
   --whisper-primary-text: oklch(45% 0.11 168);
+  /* Soft surfaces that mark failed and warning items; error and
+     warning-text stay above 5:1 on them. */
+  --whisper-danger-soft: oklch(96.5% 0.02 25);
+  --whisper-danger-border: oklch(88% 0.05 25);
+  --whisper-warning-soft: oklch(96.5% 0.04 85);
+  --whisper-warning-border: oklch(87% 0.07 80);
   --speaker-1: oklch(55% 0.2 240);
   --speaker-2: oklch(55% 0.2 25);
   --speaker-3: oklch(55% 0.2 168);
@@ -111,6 +117,10 @@
   --whisper-warning-text: oklch(82% 0.13 80);
   --whisper-primary-soft: oklch(28% 0.04 168);
   --whisper-primary-text: oklch(78% 0.12 168);
+  --whisper-danger-soft: oklch(27% 0.05 25);
+  --whisper-danger-border: oklch(40% 0.08 25);
+  --whisper-warning-soft: oklch(27% 0.04 80);
+  --whisper-warning-border: oklch(42% 0.07 80);
   --speaker-1: oklch(75% 0.15 240);
   --speaker-2: oklch(75% 0.15 25);
   --speaker-3: oklch(75% 0.15 168);
@@ -139,6 +149,10 @@
   --color-warning-text: var(--whisper-warning-text);
   --color-primary-soft: var(--whisper-primary-soft);
   --color-primary-text: var(--whisper-primary-text);
+  --color-danger-soft: var(--whisper-danger-soft);
+  --color-danger-border: var(--whisper-danger-border);
+  --color-warning-soft: var(--whisper-warning-soft);
+  --color-warning-border: var(--whisper-warning-border);
 }
 
 /* Control boundaries: daisyUI draws them at 20% base-content (about 1.4:1).
@@ -190,6 +204,47 @@
   .select-chip {
     @apply min-h-11;
   }
+}
+
+/* Home summary strip: four figures split by 1px gaps over the line color. */
+.home-strip {
+  @apply grid grid-cols-2 gap-px overflow-hidden bg-line sm:grid-cols-4;
+}
+.home-strip-cell {
+  @apply flex min-w-0 flex-col gap-1 bg-base-100 px-5 py-4 text-left;
+}
+a.home-strip-cell:hover {
+  @apply bg-base-200;
+}
+.home-strip-cell.is-alert {
+  @apply bg-danger-soft;
+}
+.home-strip-label {
+  @apply inline-flex items-center gap-1 text-sm text-muted;
+}
+.home-strip-cell.is-alert .home-strip-label {
+  @apply text-error;
+}
+.home-strip-figure {
+  @apply text-3xl leading-tight font-bold;
+}
+.home-strip-sub {
+  @apply flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted;
+}
+/* 7-day completions: today in the success color, earlier days muted. Heights
+   come from --v / --max set per bar. */
+.home-mini {
+  @apply flex h-9 items-end gap-1;
+}
+.home-mini-bar {
+  flex: 1 1 0;
+  max-width: calc(var(--spacing) * 3);
+  height: max(var(--spacing), calc(var(--v) / var(--max) * 100%));
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: color-mix(in oklch, var(--color-success) 35%, var(--color-base-200));
+}
+.home-mini-bar.is-today {
+  background: var(--color-success);
 }
 
 /* htmx transition classes */

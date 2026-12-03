@@ -1,0 +1,52 @@
+{% from "_icons.html" import icon_circle_alert, icon_triangle_alert, icon_rotate_ccw %}
+{# Failed jobs and recent quality warnings, above the composer. It renders
+   nothing when there is nothing to act on. /dashboard/active sends it again
+   out of band (home_oob) on every poll and after a retry or delete, so it
+   stays in step with the summary strip that links to it. #}
+{%- set attention_total = attention_failed + attention_warned -%}
+<div id="home-attention"{% if home_oob %} hx-swap-oob="morph"{% endif %}>
+  {% if attention_total %}
+  <section class="flex flex-col gap-2 p-3 rounded-box border {% if attention_failed %}bg-danger-soft border-danger-border{% else %}bg-warning-soft border-warning-border{% endif %}"
+           aria-labelledby="attention-title">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-2 py-1">
+      <h2 id="attention-title" tabindex="-1"
+          class="inline-flex items-center gap-2 font-bold {% if attention_failed %}text-error{% else %}text-warning-text{% endif %}">
+        {%- if attention_failed %}{{ icon_circle_alert("w-5 h-5") }}{% else %}{{ icon_triangle_alert("w-5 h-5") }}{% endif -%}
+        {{ labels.HOME_ATTENTION_TITLE.format(count=attention_total) }}
+      </h2>
+      {% if attention_total > attention_items|length %}
+      <a href="/jobs" class="link link-hover text-sm">{{ labels.HOME_ATTENTION_MORE.format(count=attention_total - attention_items|length) }}</a>
+      {% endif %}
+    </div>
+    <ul class="flex flex-col gap-2">
+      {% for job in attention_items %}
+      {%- set failed = job.status.value == 'failed' -%}
+      <li class="grid grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 p-3 rounded-box bg-base-100">
+        <span class="self-start mt-0.5 {% if failed %}text-error{% else %}text-warning-text{% endif %}">
+          {%- if failed %}{{ icon_circle_alert("w-5 h-5") }}{% else %}{{ icon_triangle_alert("w-5 h-5") }}{% endif -%}
+        </span>
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span class="font-medium break-words line-clamp-2">{{ job.filename }}</span>
+            <span class="badge badge-sm {% if failed %}badge-error{% else %}badge-warning{% endif %}">
+              {{- labels.STATUS_LABELS['failed'] if failed else labels.JOBS_QUALITY_WARNING_BADGE -}}
+            </span>
+          </div>
+          <p class="text-sm text-muted">{{ (job.error if failed else job.quality_warning)[:200] }}</p>
+        </div>
+        <div class="col-start-2 sm:col-start-auto flex flex-wrap gap-2">
+          {% if failed %}
+          <button type="button" class="btn btn-sm btn-outline gap-1"
+                  hx-post="/jobs/{{ job.id }}/retry" hx-swap="none" hx-disabled-elt="this">
+            {{ icon_rotate_ccw("w-4 h-4") }}{{ labels.JOBS_RETRY }}
+          </button>
+          {% else %}
+          <a href="/viewer/{{ job.id }}" class="btn btn-sm btn-outline">{{ labels.HOME_CHECK_TRANSCRIPT }}</a>
+          {% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</div>

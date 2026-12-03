@@ -1,172 +1,18 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon_eye, icon_upload, icon_file_audio, icon_folder_open, icon_link %}
 
 {% block content %}
-{# Time-aware greeting — hour is read on the client so the user's local
-   timezone is respected without a server-side TZ assumption. The username is
-   passed through a data attribute (HTML-autoescaped) and read via dataset,
-   not interpolated with |tojson: tojson would wrap it in literal double
-   quotes and terminate this double-quoted x-data attribute early. This
-   mirrors the data-raw pattern in viewer.html. #}
-<div x-data="{
-       greetingHour: new Date().getHours(),
-       morningLabel: '{{ labels.DASHBOARD_GREETING_MORNING }}',
-       afternoonLabel: '{{ labels.DASHBOARD_GREETING_AFTERNOON }}',
-       eveningLabel: '{{ labels.DASHBOARD_GREETING_EVENING }}',
-       get greeting() {
-         if (this.greetingHour < 12) return this.morningLabel;
-         if (this.greetingHour < 18) return this.afternoonLabel;
-         return this.eveningLabel;
-       },
-       get heading() {
-         const name = $el.dataset.username || '';
-         const template = name
-           ? '{{ labels.DASHBOARD_GREETING_WITH_NAME }}'
-           : '{{ labels.DASHBOARD_GREETING_GUEST }}';
-         return template.replace('{greeting}', this.greeting).replace('{name}', name);
-       }
-     }"
-     data-username="{{ request.state.user.username if request.state and request.state.user else '' }}"
-     class="mb-6">
-  <h1 class="text-2xl font-medium" x-text="heading">{{ labels.DASHBOARD_HEADER }}</h1>
+<h1 class="sr-only">{{ labels.NAV_DASHBOARD }}</h1>
+<div class="flex flex-col gap-8">
+  {% include "_home_attention.html" %}
+
+  <section class="card bg-base-100 border border-line p-4 sm:p-6" aria-labelledby="composer-title">
+    {% include "_composer.html" %}
+  </section>
+
+  {% include "_home_strip.html" %}
+
+  {% include "_dashboard_active.html" %}
+
+  {% include "_home_recent.html" %}
 </div>
-
-{# Quick-action grid — replaces the cold 3-stat tiles. Each card is a
-   full-card click target (Fitts) leading to the matching upload tab. #}
-<div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-  <a href="/upload?mode=files"
-     class="card bg-base-200 border border-line hover:border-primary/40 hover:bg-base-300 focus-visible:border-primary transition-colors card-hover-lift"
-     hx-boost="true" hx-target="#page-content" hx-select="#page-content" hx-swap="outerHTML transition:true">
-    <div class="card-body p-4">
-      <div class="flex items-center gap-3">
-        <span class="quick-tile">{{ icon_file_audio("w-5 h-5") }}</span>
-        <div class="flex-1 min-w-0">
-          <div class="font-medium">{{ labels.DASHBOARD_QUICK_ACTION_FILE }}</div>
-          <div class="text-xs text-muted truncate">{{ labels.DASHBOARD_QUICK_ACTION_FILE_DESC }}</div>
-        </div>
-      </div>
-    </div>
-  </a>
-  <a href="/upload?mode=folder"
-     class="card bg-base-200 border border-line hover:border-primary/40 hover:bg-base-300 focus-visible:border-primary transition-colors card-hover-lift"
-     hx-boost="true" hx-target="#page-content" hx-select="#page-content" hx-swap="outerHTML transition:true">
-    <div class="card-body p-4">
-      <div class="flex items-center gap-3">
-        <span class="quick-tile">{{ icon_folder_open("w-5 h-5") }}</span>
-        <div class="flex-1 min-w-0">
-          <div class="font-medium">{{ labels.DASHBOARD_QUICK_ACTION_FOLDER }}</div>
-          <div class="text-xs text-muted truncate">{{ labels.DASHBOARD_QUICK_ACTION_FOLDER_DESC }}</div>
-        </div>
-      </div>
-    </div>
-  </a>
-  <a href="/upload?mode=url"
-     class="card bg-base-200 border border-line hover:border-primary/40 hover:bg-base-300 focus-visible:border-primary transition-colors card-hover-lift"
-     hx-boost="true" hx-target="#page-content" hx-select="#page-content" hx-swap="outerHTML transition:true">
-    <div class="card-body p-4">
-      <div class="flex items-center gap-3">
-        <span class="quick-tile">{{ icon_link("w-5 h-5") }}</span>
-        <div class="flex-1 min-w-0">
-          <div class="font-medium">{{ labels.DASHBOARD_QUICK_ACTION_URL }}</div>
-          <div class="text-xs text-muted truncate">{{ labels.DASHBOARD_QUICK_ACTION_URL_DESC }}</div>
-        </div>
-      </div>
-    </div>
-  </a>
-</div>
-
-{# Active Jobs polling area. The fragment owns its own wrapper and hx-trigger
-   so the poll interval is recomputed after every swap (see _dashboard_active.html). #}
-{% include "_dashboard_active.html" %}
-
-{# 7-day completed sparkline — quick "is anything getting done?" signal. #}
-{% if completed_by_day and completed_by_day|sum > 0 %}
-{%- set _max = completed_by_day|max -%}
-{%- set _width = 140 -%}
-{%- set _height = 36 -%}
-{%- set _step = (_width // (completed_by_day|length - 1)) if completed_by_day|length > 1 else 0 -%}
-<section class="mb-8">
-  <div class="flex items-center justify-between mb-2">
-    <h2 class="text-lg font-medium">{{ labels.DASHBOARD_SPARKLINE_TITLE }}</h2>
-    <span class="text-sm text-muted">{{ completed_by_day|sum }}</span>
-  </div>
-  <svg viewBox="0 0 {{ _width }} {{ _height }}" width="{{ _width }}" height="{{ _height }}"
-       preserveAspectRatio="none" aria-hidden="true"
-       class="text-primary">
-    <polyline fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"
-              points="
-              {%- for value in completed_by_day -%}
-              {{ loop.index0 * _step }},{{ _height - ((value / _max) * (_height - 4) if _max > 0 else 0) - 2 }}
-              {%- if not loop.last %} {% endif -%}
-              {%- endfor -%}" />
-    {% for value in completed_by_day %}
-    <circle cx="{{ loop.index0 * _step }}"
-            cy="{{ _height - ((value / _max) * (_height - 4) if _max > 0 else 0) - 2 }}"
-            r="1.5" fill="currentColor" />
-    {% endfor %}
-  </svg>
-  <ul class="sr-only">
-    {% for value in completed_by_day %}
-    <li>{{ value }}</li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
-
-{# Recent Completed #}
-{% if recent_completed %}
-<section class="mb-8">
-  <h2 class="text-lg font-medium mb-3">{{ labels.DASHBOARD_RECENT_SECTION }}</h2>
-  <div class="flex flex-col gap-2">
-    {% for job in recent_completed %}
-    <a href="/viewer/{{ job.id }}" class="card bg-base-200 border border-line hover:border-primary/30 transition-colors card-hover-lift">
-      <div class="card-body p-4">
-        <div class="flex items-center justify-between gap-4">
-          <div class="flex-1 min-w-0">
-            <div class="font-medium truncate">{{ job.filename }}</div>
-            <div class="text-sm text-muted">
-              {% if job.duration %}{{ (job.duration // 60)|int }}分{{ (job.duration % 60)|int }}秒{% endif %}
-              <span class="mx-1">|</span>
-              {{ job.created_at|relative_time }}
-            </div>
-          </div>
-          <div class="flex-shrink-0">
-            {{ icon_eye("w-4 h-4 text-muted") }}
-          </div>
-        </div>
-      </div>
-    </a>
-    {% endfor %}
-  </div>
-</section>
-{% endif %}
-
-{# Onboarding — first-run guidance replaces the lonely empty-state glyph. #}
-{% if total_jobs == 0 %}
-<section class="card bg-base-200 border border-line mb-8">
-  <div class="card-body p-6">
-    <h2 class="text-lg font-medium mb-4">{{ labels.DASHBOARD_ONBOARDING_TITLE }}</h2>
-    <ol class="space-y-3">
-      <li class="flex gap-3">
-        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-primary text-primary-content text-sm font-medium flex items-center justify-center">1</span>
-        <span class="pt-0.5">{{ labels.DASHBOARD_ONBOARDING_STEP1 }}</span>
-      </li>
-      <li class="flex gap-3">
-        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-base-300 text-sm font-medium flex items-center justify-center text-muted">2</span>
-        <span class="pt-0.5 text-muted">{{ labels.DASHBOARD_ONBOARDING_STEP2 }}</span>
-      </li>
-      <li class="flex gap-3">
-        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-base-300 text-sm font-medium flex items-center justify-center text-muted">3</span>
-        <span class="pt-0.5 text-muted">{{ labels.DASHBOARD_ONBOARDING_STEP3 }}</span>
-      </li>
-    </ol>
-    <a href="/upload?mode=files"
-       hx-boost="true" hx-target="#page-content" hx-select="#page-content" hx-swap="outerHTML transition:true"
-       class="btn btn-primary gap-2 mt-6 w-full sm:w-auto">
-      {{ icon_upload("w-4 h-4") }}
-      {{ labels.DASHBOARD_ONBOARDING_CTA }}
-    </a>
-  </div>
-</section>
-{% endif %}
 {% endblock %}

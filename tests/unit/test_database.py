@@ -266,6 +266,21 @@ def test_list_jobs_filtered_by_status(db: JobDatabase):
     assert all(j.status == JobStatus.PENDING for j in pending)
 
 
+def test_list_recently_finished_orders_by_when_jobs_finished(db: JobDatabase):
+    early_long = Job(filename="long.mp3", status=JobStatus.COMPLETED, owner_id=1)
+    early_long.created_at, early_long.updated_at = "2026-12-01T00:00:00+00:00", "2026-12-01T05:00:00+00:00"
+    late_short = Job(filename="short.mp3", status=JobStatus.COMPLETED, owner_id=1)
+    late_short.created_at, late_short.updated_at = "2026-12-01T01:00:00+00:00", "2026-12-01T02:00:00+00:00"
+    others = Job(filename="other.mp3", status=JobStatus.COMPLETED, owner_id=2)
+    failed = Job(filename="failed.mp3", status=JobStatus.FAILED, owner_id=1)
+    for job in (early_long, late_short, others, failed):
+        db.insert_job(job)
+
+    finished = db.list_recently_finished(status="completed", limit=10, owner_id=1)
+
+    assert [j.filename for j in finished] == ["long.mp3", "short.mp3"]
+
+
 def test_recover_stale_jobs(db: JobDatabase):
     stale = Job(filename="stale.mp3", filepath="/tmp/stale.mp3")
     stale.status = JobStatus.PROCESSING
@@ -776,6 +791,35 @@ def test_daily_summary_with_owner_counts_only_that_users_jobs(db: JobDatabase):
 
     assert db.daily_summary(days=7, owner_id=1, now=_NOW)[-1].completed == 1
     assert db.daily_summary(days=7, now=_NOW)[-1].completed == 2
+
+
+def _warned_job(db: JobDatabase, updated_at: str, *, owner_id: int = 1, warning: str | None = "38% 重複"):
+    job = Job(filename="w.wav", filepath="/tmp/w.wav", owner_id=owner_id, quality_warning=warning)
+    job.status = JobStatus.COMPLETED
+    job.updated_at = updated_at
+    db.insert_job(job)
+    return job
+
+
+def test_quality_warnings_since_keeps_recent_flagged_completed_jobs(db: JobDatabase):
+    recent = _warned_job(db, "2026-12-02T01:00:00+00:00")
+    _warned_job(db, "2026-11-01T00:00:00+00:00")
+    _warned_job(db, "2026-12-02T02:00:00+00:00", warning=None)
+
+    since = "2026-11-25T16:00:00+00:00"
+
+    assert [job.id for job in db.list_quality_warnings_since(since, limit=10)] == [recent.id]
+    assert db.count_quality_warnings_since(since) == 1
+
+
+def test_quality_warnings_since_with_owner_counts_only_that_users_jobs(db: JobDatabase):
+    _warned_job(db, "2026-12-02T01:00:00+00:00", owner_id=1)
+    _warned_job(db, "2026-12-02T01:00:00+00:00", owner_id=2)
+
+    since = "2026-11-25T16:00:00+00:00"
+
+    assert db.count_quality_warnings_since(since, owner_id=1) == 1
+    assert len(db.list_quality_warnings_since(since, limit=10, owner_id=1)) == 1
 
 
 def test_has_active_jobs_with_owner(db: JobDatabase):

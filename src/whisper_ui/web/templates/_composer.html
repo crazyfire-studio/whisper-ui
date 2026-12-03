@@ -1,9 +1,8 @@
-{% extends "base.html" %}
+{# New-transcription form, included on the home page (dashboard.html). #}
 {% from "_icons.html" import icon_upload, icon_folder_open, icon_link, icon_x, icon_file_audio, icon_check, icon_languages, icon_users, icon_type, icon_spell_check, icon_sliders, icon_chevron_down %}
 {% from "_alert.html" import alert %}
 
-{% block content %}
-<h1 class="text-2xl font-medium mb-6">{{ labels.UPLOAD_HEADER }}</h1>
+<h2 id="composer-title" class="text-lg font-medium mb-4">{{ labels.UPLOAD_HEADER }}</h2>
 
 {% set error = request.query_params.get('error', '') %}
 {% if error %}
@@ -47,7 +46,10 @@
 {{ alert('error', upload_error_msg|trim, 'mb-4') }}
 {% endif %}
 
-<form method="post"
+{#- The static action and enctype are the file upload, for a browser without
+    JavaScript; the page lives at /, which only answers GET. With JavaScript
+    the bindings below follow the chosen source. #}
+<form method="post" action="/upload" enctype="multipart/form-data"
       x-data="uploadForm()"
       :action="tab === 'url' ? '/upload/url' : '/upload'"
       :enctype="tab === 'url' ? 'application/x-www-form-urlencoded' : 'multipart/form-data'"
@@ -211,8 +213,9 @@
   </section>
 
   {# Sticky footer: the primary action stays in reach, upload progress shows
-     in place with a cancel, and the button says how many items it sends. #}
-  <div class="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 mt-8 bg-base-100/95 backdrop-blur border-t border-line px-4 sm:px-6 lg:px-8 py-3 z-10">
+     in place with a cancel, and the button says how many items it sends. On
+     phones it sits above the bottom navigation. #}
+  <div class="sticky bottom-16 md:bottom-0 -mx-4 sm:-mx-6 mt-6 bg-base-100/95 backdrop-blur border-t border-line px-4 sm:px-6 py-3 z-10 rounded-b-box">
     <div class="flex flex-wrap items-center gap-3">
       <template x-if="!uploading">
         <p class="text-sm flex-1 min-w-0" :class="blocker ? 'text-error' : 'text-muted'" x-text="statusLine" aria-live="polite"></p>
@@ -231,9 +234,7 @@
     </div>
   </div>
 </form>
-{% endblock %}
 
-{% block scripts %}
 <script nonce="{{ csp_nonce }}">
 function uploadForm() {
   return {
@@ -379,4 +380,3 @@ function uploadForm() {
   }
 }
 </script>
-{% endblock %}

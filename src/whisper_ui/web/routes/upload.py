@@ -11,8 +11,8 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import escape
 
-from whisper_ui.core.constants import MAX_BATCH_SIZE, MULTIPART_HEADROOM_BYTES
-from whisper_ui.core.languages import DEFAULT_WHISPER_MODEL, LANGUAGE_CHOICES, WHISPER_MODELS
+from whisper_ui.core.constants import MAX_BATCH_SIZE
+from whisper_ui.core.languages import DEFAULT_WHISPER_MODEL
 from whisper_ui.core.models import Job, JobStatus
 from whisper_ui.core.url_validation import (
     GoogleDriveURLError,
@@ -29,7 +29,9 @@ from whisper_ui.core.url_validation import (
 )
 from whisper_ui.pipeline.preprocess import SUPPORTED_EXTENSIONS
 from whisper_ui.ui import labels as ui_labels
-from whisper_ui.web.deps import CurrentUserDep, DbDep, FileStoreDep, RedisDep, SettingsDep, templates
+
+# FastAPI resolves these Annotated dependency aliases at runtime.
+from whisper_ui.web.deps import CurrentUserDep, DbDep, FileStoreDep, RedisDep, SettingsDep  # noqa: TC001
 from whisper_ui.web.flash import set_flash
 from whisper_ui.web.playlist import (
     PlaylistEmptyError,
@@ -39,7 +41,7 @@ from whisper_ui.web.playlist import (
     PlaylistUnavailableError,
     expand_playlist,
 )
-from whisper_ui.web.validation import MAX_NUM_SPEAKERS, clamp_num_speakers, mark_enqueue_failed, validate_upload_options
+from whisper_ui.web.validation import clamp_num_speakers, mark_enqueue_failed, validate_upload_options
 from whisper_ui.worker.pipeline_dispatcher import enqueue_pipeline
 
 _READ_CHUNK_SIZE = 1024 * 1024  # 1 MB
@@ -136,38 +138,15 @@ async def _stream_to_file(upload: UploadFile, dest: Path, max_size: int) -> bool
     return True
 
 
-# A "folder" mode from older links falls back to files, which now also takes folders.
-_UPLOAD_TABS = frozenset({"files", "url"})
+@router.get("/upload")
+async def upload_page(request: Request, user: CurrentUserDep):
+    """Send old upload links to the home page, where the composer now lives.
 
-
-@router.get("/upload", response_class=HTMLResponse)
-async def upload_page(request: Request, settings: SettingsDep, user: CurrentUserDep, mode: str = "files"):
-    # `mode` is a UX hint from the dashboard quick-action cards
-    # (/upload?mode=folder|url), not a security boundary — an unknown
-    # value simply falls back to the default files tab.
-    initial_tab = mode if mode in _UPLOAD_TABS else "files"
-    return templates.TemplateResponse(
-        request=request,
-        name="upload.html",
-        context={
-            "active_page": "upload",
-            # Only the derived values the form needs — not the whole Settings
-            # object — so no sensitive field can leak into the rendered HTML.
-            "diarization_available": settings.diarization_available,
-            "diarization_default": settings.diarization_default_for_form,
-            "llm_correction_available": settings.llm_correction_available,
-            "default_language": settings.language,
-            "default_model": settings.whisper_model,
-            "supported_extensions": sorted(SUPPORTED_EXTENSIONS),
-            "supported_languages": LANGUAGE_CHOICES,
-            "whisper_models": WHISPER_MODELS,
-            "initial_tab": initial_tab,
-            "max_upload_size": settings.max_upload_size,
-            "max_upload_request_size": settings.max_upload_request_size,
-            "multipart_headroom": MULTIPART_HEADROOM_BYTES,
-            "max_num_speakers": MAX_NUM_SPEAKERS,
-        },
-    )
+    The query string is kept, so ``?mode=url`` opens the URL tab and the
+    ``?error=`` codes of the no-JavaScript fallback still reach the form.
+    """
+    query = request.url.query
+    return RedirectResponse("/" + (f"?{query}" if query else ""), status_code=303)
 
 
 def _error_redirect_or_fragment(request: Request, redirect_url: str, message: str) -> Response:
@@ -338,8 +317,8 @@ async def upload_submit(
     )
 
     # Every file was skipped as invalid (nothing queued and nothing failed at
-    # enqueue): show the first skip reason on the upload page rather than a
-    # "0 submitted" toast on /jobs.
+    # enqueue): show the first skip reason on the form rather than a
+    # "0 submitted" toast on the home page.
     if submitted_count == 0 and failed_count == 0 and first_skip is not None:
         url, msg = first_skip
         return _error_redirect_or_fragment(request, url, msg)
@@ -347,8 +326,8 @@ async def upload_submit(
     message, category = _build_upload_toast(submitted_count, failed=failed_count, skipped_files=skipped_count)
     set_flash(request, message, category)
     if htmx:
-        return Response(status_code=204, headers={"HX-Redirect": "/jobs"})
-    return RedirectResponse("/jobs", status_code=303)
+        return Response(status_code=204, headers={"HX-Redirect": "/"})
+    return RedirectResponse("/", status_code=303)
 
 
 @router.post("/upload/url")
@@ -531,8 +510,8 @@ async def upload_url_submit(
         batch_id or "-",
     )
 
-    # Even when every enqueue failed we fall through to the /jobs redirect so
-    # the per-URL FAILED rows we just inserted are visible to the user.
+    # Even when every enqueue failed we fall through to the home redirect so
+    # the per-URL FAILED rows we just inserted show under 需要處理.
 
     message, category = _build_upload_toast(
         submitted_count,
@@ -544,5 +523,5 @@ async def upload_url_submit(
     )
     set_flash(request, message, category)
     if htmx:
-        return Response(status_code=204, headers={"HX-Redirect": "/jobs"})
-    return RedirectResponse("/jobs", status_code=303)
+        return Response(status_code=204, headers={"HX-Redirect": "/"})
+    return RedirectResponse("/", status_code=303)

@@ -8,20 +8,30 @@ PAGE_UPLOAD = "上傳"
 
 # -- Navigation --
 NAV_DASHBOARD = "首頁"
-NAV_UPLOAD = "上傳"
-NAV_JOBS = "任務"
+NAV_JOBS = "逐字稿"
 NAV_COLLAPSE_SIDEBAR = "收合側欄"
 NAV_EXPAND_SIDEBAR = "展開側欄"
 
 # -- Dashboard --
-DASHBOARD_HEADER = "總覽"
-DASHBOARD_RECENT_SECTION = "最近完成的轉錄"
-DASHBOARD_GREETING_MORNING = "早安"
-DASHBOARD_GREETING_AFTERNOON = "午安"
-DASHBOARD_GREETING_EVENING = "晚安"
-DASHBOARD_GREETING_WITH_NAME = "{greeting}，{name}"
-DASHBOARD_GREETING_GUEST = "{greeting}"
-DASHBOARD_HERO_IN_FLIGHT = "進行中的任務"
+DASHBOARD_RECENT_SECTION = "最近完成"
+DASHBOARD_HERO_IN_FLIGHT = "進行中"
+HOME_ATTENTION_TITLE = "需要處理 {count} 項"
+HOME_ATTENTION_MORE = "還有 {count} 項"
+HOME_CHECK_TRANSCRIPT = "檢查逐字稿"
+HOME_SUMMARY = "摘要"
+HOME_ACTIVE = "進行中"
+HOME_ACTIVE_SUB = "處理中 {processing}・排隊 {queued}"
+HOME_ATTENTION = "需要處理"
+HOME_ATTENTION_SUB = "失敗 {failed}・品質警告 {warned}"
+HOME_TODAY = "今天完成"
+HOME_TODAY_DELTA = "比昨天"
+HOME_WEEK = "近 7 日"
+HOME_WEEK_SUB = "{count} 份・{hours} 小時"
+HOME_DAY_TIP = "{date}（{weekday}）完成 {completed} 份、失敗 {failed} 份"
+HOME_ALL_TRANSCRIPTS = "全部逐字稿"
+HOME_EMPTY = "轉錄完成的逐字稿會出現在這裡"
+# Indexed by date.weekday(): Monday is 0.
+WEEKDAYS: tuple[str, ...] = ("一", "二", "三", "四", "五", "六", "日")
 DASHBOARD_HERO_ETA = "預估剩餘約 {minutes} 分鐘"
 DASHBOARD_HERO_ETA_UNKNOWN = "進度持續更新中"
 # Stages on a job's progress track, in pipeline order (web/progress_stages.py).
@@ -32,18 +42,6 @@ PROGRESS_STAGE_LABELS: dict[str, str] = {
     "speakers": "說話者",
     "proofread": "校對",
 }
-DASHBOARD_QUICK_ACTION_FILE = "上傳檔案"
-DASHBOARD_QUICK_ACTION_FOLDER = "上傳資料夾"
-DASHBOARD_QUICK_ACTION_URL = "貼上網址連結"
-DASHBOARD_QUICK_ACTION_FILE_DESC = "從本機選取音訊或影片檔案"
-DASHBOARD_QUICK_ACTION_FOLDER_DESC = "批次轉錄整個資料夾的所有檔案"
-DASHBOARD_QUICK_ACTION_URL_DESC = "貼上 YouTube、X 或 Google Drive 連結自動下載"
-DASHBOARD_ONBOARDING_TITLE = "歡迎使用 Whisper UI"
-DASHBOARD_ONBOARDING_STEP1 = "上傳第一支音訊或影片檔"
-DASHBOARD_ONBOARDING_STEP2 = "等待系統辨識並產生轉錄結果"
-DASHBOARD_ONBOARDING_STEP3 = "下載 SRT／DOCX 等格式或直接複製文字"
-DASHBOARD_ONBOARDING_CTA = "上傳第一支檔案"
-DASHBOARD_SPARKLINE_TITLE = "近 7 日新增"
 
 # -- Upload page --
 UPLOAD_HEADER = "新增轉錄"
@@ -130,7 +128,7 @@ JOBS_VIEW = "檢視"
 JOBS_WAITING = "等待中..."
 JOBS_ERROR = "錯誤：{error}"
 JOBS_QUALITY_WARNING_BADGE = "品質警告"
-JOBS_RETRY = "重新執行"
+JOBS_RETRY = "重試"
 JOBS_RETRY_CONFIRM = "確定要重新執行此任務嗎？"
 JOBS_RETRY_CONFIRM_BUTTON = "確認重新執行"
 JOBS_DELETE = "刪除"
