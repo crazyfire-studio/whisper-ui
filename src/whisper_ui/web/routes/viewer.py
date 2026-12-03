@@ -108,6 +108,9 @@ async def viewer_page(
     media_path = filestore.get_any_media_path(job_id, job.filepath if job else None) if job is not None else None
     media_available = media_path is not None
     media_is_video = media_available and media_path.suffix.lower() in _VIDEO_EXTENSIONS
+    # A transcript whose audio could not be probed records no duration
+    # (preprocess stores 0.0); its last segment still bounds the timeline.
+    player_duration = (result.duration or max((s.end for s in result.segments), default=0.0)) if result else 0.0
 
     return templates.TemplateResponse(
         request=request,
@@ -122,7 +125,8 @@ async def viewer_page(
             "media_available": media_available,
             "media_is_video": media_is_video,
             "media_format": media_path.suffix.lstrip(".").upper() if media_available else "",
-            "timeline": timeline_turns(result.segments, speaker_colors, result.duration) if result else [],
+            "player_duration": player_duration,
+            "timeline": timeline_turns(result.segments, speaker_colors, player_duration) if result else [],
             "speaker_shares": speaker_shares(result.segments, speaker_colors) if result else [],
             # An upload re-runs from its own audio, which retention may have
             # removed; a URL job downloads again (jobs.re_transcribe_job).
