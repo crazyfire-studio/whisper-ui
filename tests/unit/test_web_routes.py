@@ -292,7 +292,7 @@ class TestDashboardRoutes:
 
         html = client.get("/dashboard/active").text
 
-        attention = html[html.index('<div id="home-attention"') :]
+        attention = html[html.index('<div id="home-attention"') : html.index('<div id="home-recent"')]
         assert f'href="/viewer/{recent.id}"' in attention
         assert f'href="/viewer/{old.id}"' not in attention
 
@@ -352,6 +352,28 @@ class TestDashboardRoutes:
         html = client.get("/dashboard/active").text
 
         assert '<div id="home-strip" class="contents" hx-swap-oob="morph">' in html
+
+    def test_a_job_finishing_between_polls_moves_to_recent_with_the_next_poll(self, client, db):
+        job = Job(filename="meeting.m4a", status=JobStatus.PROCESSING)
+        db.insert_job(job)
+        assert f'href="/viewer/{job.id}"' not in client.get("/").text
+        job.status = JobStatus.COMPLETED
+        db.update_job(job)
+
+        html = client.get("/dashboard/active").text
+
+        recent = html[html.index('<div id="home-recent"') :]
+        assert recent.startswith('<div id="home-recent" class="contents" hx-swap-oob="morph">')
+        assert f'href="/viewer/{job.id}"' in recent
+
+    def test_the_empty_state_leaves_with_the_first_job(self, client, db):
+        assert ui_labels.HOME_EMPTY in client.get("/").text
+        db.insert_job(Job(filename="meeting.m4a", status=JobStatus.PROCESSING))
+
+        html = client.get("/dashboard/active").text
+
+        assert '<div id="home-recent" class="contents" hx-swap-oob="morph">' in html
+        assert ui_labels.HOME_EMPTY not in html
 
     def test_home_page_renders_the_summary_strip_in_place(self, client, db):
         db.insert_job(Job(filename="a.mp3", status=JobStatus.COMPLETED))
