@@ -24,12 +24,14 @@ DASHBOARD_GREETING_GUEST = "{greeting}"
 DASHBOARD_HERO_IN_FLIGHT = "進行中的任務"
 DASHBOARD_HERO_ETA = "預估剩餘約 {minutes} 分鐘"
 DASHBOARD_HERO_ETA_UNKNOWN = "進度持續更新中"
-DASHBOARD_STAGE_DOWNLOAD = "下載"
-DASHBOARD_STAGE_PREPARE = "預處理"
-DASHBOARD_STAGE_TRANSCRIBE = "辨識"
-DASHBOARD_STAGE_DIARIZE = "分離"
-DASHBOARD_STAGE_CORRECT = "校驗"
-DASHBOARD_STAGE_EXPORT = "匯出"
+# Stages on a job's progress track, in pipeline order (web/progress_stages.py).
+PROGRESS_STAGE_LABELS: dict[str, str] = {
+    "download": "下載",
+    "convert": "轉檔",
+    "transcribe": "轉錄",
+    "speakers": "說話者",
+    "proofread": "校對",
+}
 DASHBOARD_QUICK_ACTION_FILE = "上傳檔案"
 DASHBOARD_QUICK_ACTION_FOLDER = "上傳資料夾"
 DASHBOARD_QUICK_ACTION_URL = "貼上網址連結"
