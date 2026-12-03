@@ -7,7 +7,7 @@
 <div>
   {% for seg in result.segments %}
   <div class="segment group flex gap-3 py-2 px-3 rounded-box hover:bg-base-200 transition-colors"
-       data-seg-idx="{{ loop.index0 }}" data-start="{{ seg.start }}" data-end="{{ seg.end }}"
+       data-seg-idx="{{ loop.index0 }}" data-start="{{ seg.start }}" data-end="{{ seg.end }}"{% if seg.speaker %} data-speaker="{{ speaker_colors[seg.speaker] }}"{% endif %}
        :class="{ 'segment-active': currentSegIdx === {{ loop.index0 }} }"
        {% if not search_disabled %}data-text="{{ seg.text|lower|e }}"
        x-show="!search || $el.dataset.text.includes(search.toLowerCase())"

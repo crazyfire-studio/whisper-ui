@@ -436,6 +436,69 @@ a.chip:hover {
   @apply flex items-center gap-1;
 }
 
+/* Transcript body: the speakers panel comes first, above the lines, and
+   moves into a side column from xl. */
+.v-grid {
+  @apply grid grid-cols-1 items-start gap-6;
+}
+/* The side column exists only when there is a panel to put in it. */
+.v-grid.has-side {
+  @apply xl:grid-cols-[minmax(0,1fr)_16rem];
+}
+.v-main {
+  @apply min-w-0 xl:col-start-1 xl:row-start-1;
+}
+.v-side {
+  @apply flex flex-col gap-4 xl:sticky xl:top-24 xl:col-start-2 xl:row-start-1;
+}
+.speaker-row {
+  @apply grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1;
+}
+.speaker-toggle {
+  @apply inline-flex min-h-8 min-w-0 items-center gap-2 text-left text-sm font-medium pointer-coarse:min-h-11;
+}
+.speaker-toggle-box {
+  @apply grid size-4 shrink-0 place-items-center rounded-xs border-2 border-line-strong;
+}
+.speaker-toggle[aria-pressed="true"] .speaker-toggle-box {
+  @apply border-primary bg-primary text-primary-content;
+}
+.speaker-toggle[aria-pressed="false"] {
+  @apply text-muted;
+}
+.speaker-toggle[aria-pressed="false"] .speaker-toggle-box svg {
+  @apply invisible;
+}
+.speaker-bar {
+  @apply col-span-full h-1.5 overflow-hidden rounded-full bg-base-200;
+}
+.speaker-bar > span {
+  @apply block h-full rounded-full bg-current;
+}
+/* A hidden speaker's lines go and their turns fade (_viewer_speakers.html). */
+.hide-speaker-1 .segment[data-speaker="speaker-1"],
+.hide-speaker-2 .segment[data-speaker="speaker-2"],
+.hide-speaker-3 .segment[data-speaker="speaker-3"],
+.hide-speaker-4 .segment[data-speaker="speaker-4"],
+.hide-speaker-5 .segment[data-speaker="speaker-5"],
+.hide-speaker-6 .segment[data-speaker="speaker-6"],
+.hide-speaker-7 .segment[data-speaker="speaker-7"],
+.hide-speaker-8 .segment[data-speaker="speaker-8"],
+.hide-speaker-other .segment[data-speaker="speaker-other"] {
+  display: none;
+}
+.hide-speaker-1 .player-turn.speaker-1,
+.hide-speaker-2 .player-turn.speaker-2,
+.hide-speaker-3 .player-turn.speaker-3,
+.hide-speaker-4 .player-turn.speaker-4,
+.hide-speaker-5 .player-turn.speaker-5,
+.hide-speaker-6 .player-turn.speaker-6,
+.hide-speaker-7 .player-turn.speaker-7,
+.hide-speaker-8 .player-turn.speaker-8,
+.hide-speaker-other .player-turn.speaker-other {
+  opacity: 0.2;
+}
+
 /* Speaker colors for viewer. Values live in the daisyUI theme blocks
    (--speaker-N) so they track the theme — including prefers-dark before
    data-theme is set, and nested [data-theme] subtrees — automatically. */

@@ -45,7 +45,7 @@
     <button type="button" class="btn btn-outline gap-2" x-data="{ copied: false }"
             @click="
               const text = Array.from(document.querySelectorAll('.segment'))
-                .filter(s => s.style.display !== 'none')
+                .filter(s => s.offsetParent !== null)
                 .map(s => s.textContent.trim()).join('\n');
               window.whisperCopy(text).then(() => { copied = true; setTimeout(() => copied = false, 2000) });
             ">

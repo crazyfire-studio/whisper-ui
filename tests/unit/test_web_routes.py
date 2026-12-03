@@ -1449,7 +1449,7 @@ class TestViewerRoutes:
 
         resp = client.get(f"/viewer/{job.id}")
 
-        assert resp.text.count('<use href="#speaker-mark-other"></use></svg>') == 2
+        assert resp.text.count('<use href="#speaker-mark-other"></use></svg>SPEAKER_') == 2
         assert '<use href="#speaker-mark-8"></use></svg>SPEAKER_07' in resp.text
 
     def test_viewer_includes_keyboard_shortcut_hint(self, client, db, filestore):
@@ -1618,6 +1618,36 @@ class TestViewerRoutes:
 
         shortcut_line = next(line for line in resp.text.splitlines() if "togglePlayPause();" in line)
         assert "tag !== 'BUTTON'" in shortcut_line
+
+    def test_viewer_speakers_panel_shows_each_speakers_talk_time(self, client, db, filestore):
+        segments = [
+            Segment(start=0.0, end=30.0, text="a", speaker="SPEAKER_00"),
+            Segment(start=30.0, end=40.0, text="b", speaker="SPEAKER_01"),
+        ]
+        job = _create_transcript(db, filestore, segments)
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert 'aria-labelledby="speakers-title"' in resp.text
+        assert "75%・00:30" in resp.text
+        assert "$store.viewer.toggleSpeaker('speaker-2')" in resp.text
+        assert '<div class="v-grid has-side">' in resp.text
+        assert 'data-speaker="speaker-1"' in resp.text
+
+    def test_viewer_has_no_speakers_panel_for_a_single_speaker(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a", speaker="SPEAKER_00")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert 'aria-labelledby="speakers-title"' not in resp.text
+        # Without a panel, the lines keep the full width.
+        assert '<div class="v-grid">' in resp.text
+
+    def test_viewer_page_is_wider_than_other_pages(self, client, db, filestore):
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        assert 'id="page-content" class="max-w-6xl' in client.get(f"/viewer/{job.id}").text
+        assert 'id="page-content" class="max-w-4xl' in client.get("/jobs").text
 
     def test_viewer_header_lists_the_transcripts_facts(self, client, db, filestore):
         segments = [

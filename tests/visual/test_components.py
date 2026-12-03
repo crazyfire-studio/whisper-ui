@@ -9,7 +9,8 @@ cues that must not silently regress:
 * x-cloak hides an element until Alpine starts;
 * a popover spans the action row on phones and hangs off its button from md;
 * a timeline turn takes its speaker's color, and a speakerless one stays
-  visible against the strip.
+  visible against the strip;
+* hiding a speaker hides their lines and fades their turns.
 
 Like ``test_contrast.py`` this reads *rendered* sRGB colors (OKLCH lightness is
 not a reliable proxy), so it is the objective oracle for these CSS tokens.
@@ -91,8 +92,15 @@ def test_popover_hangs_off_its_button_from_md(page: Page) -> None:
 def test_timeline_turns_take_their_speakers_color(page: Page) -> None:
     page.goto(_HARNESS.resolve().as_uri())
     assert _rgb(page.locator("#turn-speaker"), "backgroundColor") == _rgb(page.locator("#speaker-1-color"), "color")
-    strip = _rgb(page.locator(".player-strip"), "backgroundColor")
+    strip = _rgb(page.locator("#strip"), "backgroundColor")
     assert _rgb(page.locator("#turn-plain"), "backgroundColor") != strip
+
+
+def test_hiding_a_speaker_hides_their_lines_and_fades_their_turns(page: Page) -> None:
+    page.goto(_HARNESS.resolve().as_uri())
+    assert not page.locator("#hidden-line").is_visible()
+    assert page.locator("#shown-line").is_visible()
+    assert page.locator("#faded-turn").evaluate("el => getComputedStyle(el).opacity") == "0.2"
 
 
 def test_a_file_picker_is_focusable_and_shows_its_focus_on_the_label(page: Page) -> None:
