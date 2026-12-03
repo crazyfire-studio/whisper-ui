@@ -1,0 +1,19 @@
+{# Snackbar for a delete that can still be undone (static/undo-delete.js).
+   The bar shows the time left; the pointer over the snackbar or focus inside
+   it stops the clock, and it runs again only when both have left, so nobody
+   has to race it. #}
+<div id="undo-snackbar" class="undo-snackbar" role="status" aria-live="polite"
+     data-seconds="{{ UNDO_DELETE_SECONDS }}" data-failed="{{ labels.UNDO_DELETE_FAILED }}"
+     x-data
+     @mouseenter="$store.undoDelete.pause('hover')" @mouseleave="$store.undoDelete.resume('hover')"
+     @focusin="$store.undoDelete.pause('focus')"
+     @focusout="if (!$el.contains($event.relatedTarget)) $store.undoDelete.resume('focus')">
+  <template x-for="item in ($store.undoDelete.current ? [$store.undoDelete.current] : [])" :key="item.id">
+    <div class="undo-snackbar-box">
+      <span class="min-w-0 truncate" x-text="item.message"></span>
+      <button type="button" class="btn btn-sm btn-primary" @click="$store.undoDelete.undo()">{{ labels.UNDO }}</button>
+      <span class="undo-snackbar-bar" aria-hidden="true" :class="item.paused && 'is-paused'"
+            :style="'animation-duration: ' + $store.undoDelete.seconds + 's'"></span>
+    </div>
+  </template>
+</div>

@@ -1,4 +1,4 @@
-{% from "_icons.html" import icon_check, icon_chevron_down, icon_circle_check, icon_clock, icon_copy, icon_cpu, icon_download, icon_ellipsis, icon_file_audio, icon_file_text, icon_languages, icon_link, icon_rotate_ccw, icon_share, icon_users %}
+{% from "_icons.html" import icon_check, icon_chevron_down, icon_circle_check, icon_clock, icon_copy, icon_cpu, icon_download, icon_ellipsis, icon_file_audio, icon_file_text, icon_languages, icon_link, icon_rotate_ccw, icon_share, icon_trash, icon_users %}
 {% from "_menu.html" import menu %}
 {% from "_retranscribe_event.html" import open_retranscribe %}
 {# Title, facts and actions of a finished transcript (viewer.html). #}
@@ -101,6 +101,19 @@
       {{ icon_rotate_ccw("w-4 h-4") }}<span>{{ labels.VIEWER_RETRANSCRIBE }}</span><small>{{ labels.VIEWER_RETRANSCRIBE_SOURCE_GONE }}</small>
     </button>
     {% endif %}
+    <div class="menu-sep"></div>
+    {# The transcript hides at once and the DELETE follows after the undo
+       time (static/undo-delete.js); then the page leaves for the list. #}
+    <button type="button" class="menu-item text-error" data-name="{{ job.filename }}"
+            @click="open = false; $store.undoDelete.schedule({
+              keys: ['{{ job.id }}'],
+              message: '{{ labels.UNDO_DELETED_ONE }}'.replace('{name}', () => $el.dataset.name),
+              hide: ['#viewer-body'],
+              commit: (keepalive) => sendDelete('/jobs/{{ job.id }}', { method: 'DELETE' }, keepalive)
+                .then(() => { if (location.pathname === '/viewer/{{ job.id }}') location.href = '/jobs'; })
+            })">
+      {{ icon_trash("w-4 h-4") }}<span>{{ labels.VIEWER_DELETE }}</span><small>{{ labels.VIEWER_DELETE_HINT.format(seconds=UNDO_DELETE_SECONDS) }}</small>
+    </button>
     {% endcall %}
   </div>
 </div>

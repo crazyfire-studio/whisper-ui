@@ -24,7 +24,7 @@
           {{ labels.JOBS_BULK_EXPORT }}
         </button>
         <button class="btn btn-sm btn-ghost text-error"
-                @click="$store.jobSelection.bulkAction('delete', '{{ labels.JOBS_BULK_CONFIRM_DELETE }}', '{{ labels.JOBS_BULK_DELETE }}')">
+                @click="$store.jobSelection.bulkDelete()">
           {{ labels.JOBS_BULK_DELETE }}
         </button>
         <button class="btn btn-sm btn-ghost" @click="$store.jobSelection.clear()">
@@ -146,6 +146,20 @@ function registerJobSelectionStore() {
         })
         .catch(() => this._toast('{{ labels.TOAST_ACTION_FAILED }}', 'error'));
     },
+    // Toast the outcome the server reports for a bulk action.
+    _reportBulk(resp) {
+      const settle = resp.headers.get('HX-Trigger-After-Settle');
+      if (!settle) return;
+      try {
+        const events = JSON.parse(settle);
+        if (events.bulkPartial) {
+          const { ok, failed } = events.bulkPartial;
+          this._toast('{{ labels.JOBS_BULK_PARTIAL }}'.replace('{ok}', ok).replace('{failed}', failed), 'warning');
+        } else if (events.bulkComplete) {
+          this._toast('{{ labels.JOBS_BULK_SUCCESS }}'.replace('{count}', events.bulkComplete.ok), 'success');
+        }
+      } catch (_) { /* ignore malformed trigger payload */ }
+    },
     bulkAction(action, confirmTpl, title) {
       if (action === 'export') { this.bulkExport(); return; }
       const ids = Array.from(this.items.keys());
@@ -163,6 +177,24 @@ function registerJobSelectionStore() {
       }
       this._runBulk(action);
     },
+    // Undoable instead of confirmed (static/undo-delete.js): the rows go at
+    // once, and the request follows when the undo time is up.
+    bulkDelete() {
+      const ids = Array.from(this.items.keys());
+      if (!ids.length) return;
+      this.clear();
+      Alpine.store('undoDelete').schedule({
+        keys: ids,
+        message: '{{ labels.UNDO_DELETED_MANY }}'.replace('{count}', ids.length),
+        hide: ids.map(id => '#job-' + id),
+        commit: (keepalive) => {
+          const formData = new FormData();
+          formData.set('job_ids', ids.join(','));
+          return sendDelete('/jobs/bulk/delete', { method: 'POST', body: formData }, keepalive)
+            .then(resp => this._reportBulk(resp));
+        },
+      });
+    },
     _runBulk(action) {
       const ids = Array.from(this.items.keys());
       if (!ids.length) return;
@@ -178,18 +210,7 @@ function registerJobSelectionStore() {
           // Server emits HX-Trigger: refreshJobList, which htmx listens for —
           // dispatch it manually since this fetch bypasses htmx.
           document.body.dispatchEvent(new CustomEvent('refreshJobList'));
-          const settle = resp.headers.get('HX-Trigger-After-Settle');
-          if (settle) {
-            try {
-              const events = JSON.parse(settle);
-              if (events.bulkPartial) {
-                const { ok, failed } = events.bulkPartial;
-                this._toast('{{ labels.JOBS_BULK_PARTIAL }}'.replace('{ok}', ok).replace('{failed}', failed), 'warning');
-              } else if (events.bulkComplete) {
-                this._toast('{{ labels.JOBS_BULK_SUCCESS }}'.replace('{count}', events.bulkComplete.ok), 'success');
-              }
-            } catch (_) { /* ignore malformed trigger payload */ }
-          }
+          this._reportBulk(resp);
         })
         .catch(() => {
           // Covers both network failures and the explicit throw on a 4xx/5xx

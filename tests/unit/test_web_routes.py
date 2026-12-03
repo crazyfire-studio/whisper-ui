@@ -739,6 +739,27 @@ class TestJobsRoutes:
         assert resp.status_code == 200
         assert f'id="job-{job.id}"' in resp.text
 
+    def test_jobs_page_deletes_with_undo_instead_of_a_confirm(self, client, db, filestore):
+        job = _create_completed_job(db, filestore)
+
+        resp = client.get("/jobs")
+
+        assert "$store.undoDelete.schedule({" in resp.text
+        assert f"hide: ['#job-{job.id}']" in resp.text
+        assert f"sendDelete('/jobs/{job.id}', {{ method: 'DELETE' }}, keepalive)" in resp.text
+        assert 'data-name="test.mp3"' in resp.text
+        assert "$store.jobSelection.bulkDelete()" in resp.text
+        assert f"url: '/jobs/{job.id}'," not in resp.text
+
+    def test_every_page_carries_the_undo_snackbar(self, client):
+        from whisper_ui.core.constants import UNDO_DELETE_SECONDS
+
+        resp = client.get("/jobs")
+
+        assert "/static/undo-delete.js" in resp.text
+        assert f'data-seconds="{UNDO_DELETE_SECONDS}"' in resp.text
+        assert f'data-failed="{ui_labels.UNDO_DELETE_FAILED}"' in resp.text
+
     def test_retranscribe_dialog_takes_the_speaker_limit_from_the_server(self, client, db, filestore):
         _create_completed_job(db, filestore)
 
@@ -1801,6 +1822,19 @@ class TestViewerRoutes:
         assert ui_labels.VIEWER_SHARE_REVOKE_TITLE in resp.text
         assert f'hx-delete="/viewer/{job.id}/share"' in resp.text
         assert "hx-confirm" not in resp.text
+
+    def test_viewer_more_menu_deletes_the_transcript_with_undo(self, client, db, filestore):
+        from whisper_ui.core.constants import UNDO_DELETE_SECONDS
+
+        job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")])
+
+        resp = client.get(f"/viewer/{job.id}")
+
+        assert ui_labels.VIEWER_DELETE in resp.text
+        assert ui_labels.VIEWER_DELETE_HINT.format(seconds=UNDO_DELETE_SECONDS) in resp.text
+        assert "hide: ['#viewer-body']" in resp.text
+        assert 'id="viewer-body"' in resp.text
+        assert f"$store.undoDelete.isPending('{job.id}')" in resp.text
 
     def test_viewer_more_menu_opens_the_retranscribe_dialog(self, client, db, filestore):
         job = _create_transcript(db, filestore, [Segment(start=0.0, end=1.0, text="a")], model_name="large-v3")

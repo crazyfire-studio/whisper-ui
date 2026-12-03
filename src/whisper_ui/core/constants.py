@@ -39,6 +39,8 @@ STALE_JOB_CHECK_INTERVAL = 60  # seconds
 # the configured worker throughput simply wait in the queue (the liveness-aware
 # stale reaper spares queued work and re-arms its state TTL while it waits).
 MAX_BATCH_SIZE = 100
+# How long a delete can be undone before the page sends it (static/undo-delete.js).
+UNDO_DELETE_SECONDS = 8
 # Room above the file bytes for a multipart request's framing: boundaries,
 # part headers and the form fields. A batch at the 100-file limit adds tens of
 # KB. The upload form keeps this much below MAX_UPLOAD_REQUEST_SIZE, and

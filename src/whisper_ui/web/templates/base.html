@@ -22,6 +22,7 @@
      falls back to defaultSwapStyle=innerHTML, which would nest /jobs/list
      responses inside the existing #job-list-wrapper and break polling. #}
   <script src="{{ url_for('static', path='vendor/idiomorph-ext.min.js') }}"></script>
+  <script src="{{ url_for('static', path='undo-delete.js') }}"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/@alpinejs/persist@3.14.8/dist/cdn.min.js"
           integrity="sha384-9SDdYTFEfclsO6c7hnOgCm3X3Dh5gvAcXtVcEtfgDv/kQkhcBbqAOdEVMLskiSfZ"
           crossorigin="anonymous"></script>
@@ -111,6 +112,7 @@
 
   {# Toast notifications #}
   {% include "_toast.html" %}
+  {% include "_undo_snackbar.html" %}
 
   {# Server-side flash messages. Consumed once per full-page load (htmx
      partial fetches send HX-Request and are skipped, so a poll or fragment
