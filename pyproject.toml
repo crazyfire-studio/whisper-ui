@@ -5,9 +5,9 @@ description = "Speech-to-text system using OpenAI Whisper with speaker diarizati
 license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
-  "pydantic>=2.14.3,<3",
+  "pydantic>=2.14.4,<3",
   "pydantic-settings>=2.16.3,<3",
-  "redis>=8.1.0,<9",
+  "redis>=8.2.0,<9",
   "rq>=3.0.0,<4",
 ]
 
@@ -70,19 +70,18 @@ dev = [
   # assertions can see which *service* an env key reaches, which a regex over
   # the file text cannot. Already present transitively; declared here because
   # a test must not rest on another package's dependency surviving.
-  "pyyaml>=6.0,<7",
+  "pyyaml>=6.0.4,<7",
   # In-process Redis stand-in for the end-to-end integration test. Avoids
   # spinning up a real Redis or a Docker testcontainer in CI. The ``lua``
   # extra pulls in ``lupa`` so the RedisProgressReporter's EVAL-based
   # atomic max-write script (see whisper_ui/worker/progress.py) can be
   # exercised under fakeredis without a real Redis server.
   #
-  # Held below 2.36.0: that release refactored CLIENT INFO so in-process
-  # connections stop exposing 'addr', and RQ's Worker._set_ip_address reads
-  # client['addr'] without catching KeyError, which breaks the SimpleWorker
-  # burst tests. Drop the <2.36.0 cap and the matching .github/dependabot.yml
-  # ignore once upstream restores the field (or RQ guards the lookup).
-  "fakeredis[lua]>=2.35.1,<2.36.0",
+  # At least 2.41.0: 2.36.0 to 2.40.0 dropped 'addr' from CLIENT INFO, which
+  # RQ's Worker._set_ip_address reads without catching KeyError (breaking the
+  # SimpleWorker burst tests), and 2.35.1 fails to construct a client with
+  # redis-py 8.2. 2.41.0 reports 'addr' again and works with both.
+  "fakeredis[lua]>=2.41.0,<3",
   # Visual/contrast regression tests (tests/visual, `pytest -m visual`).
   # Renders the compiled stylesheet in a headless Chromium and reads computed
   # colors to guard theme contrast (issue #61). Browser binary is installed
