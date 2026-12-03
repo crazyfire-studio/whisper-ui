@@ -321,6 +321,22 @@ class TestDashboardRoutes:
         assert ui_labels.HOME_ATTENTION_TITLE.format(count=1) in html
         assert re.search(r'hx-post="/jobs/[0-9a-f]+/retry"', html)
 
+    def test_attention_shows_the_latest_failures_first(self, client, db):
+        """A job submitted first that failed last must not hide behind three
+        failures submitted after it."""
+        late = Job(filename="late.m4a", status=JobStatus.FAILED, error="boom")
+        late.created_at, late.updated_at = "2026-12-01T00:00:00+00:00", "2026-12-01T05:00:00+00:00"
+        db.insert_job(late)
+        for i in range(3):
+            early = Job(filename=f"early-{i}.m4a", status=JobStatus.FAILED, error="boom")
+            early.created_at, early.updated_at = f"2026-12-01T01:0{i}:00+00:00", f"2026-12-01T02:0{i}:00+00:00"
+            db.insert_job(early)
+
+        html = client.get("/").text
+
+        attention = html[html.index('<div id="home-attention"') : html.index('id="composer-title"')]
+        assert re.findall(r'hx-post="/jobs/([0-9a-f]+)/retry"', attention)[0] == late.id
+
     def test_home_flags_only_recent_quality_warnings(self, client, db):
         recent = Job(filename="new.wav", status=JobStatus.COMPLETED, quality_warning="38% 重複")
         old = Job(filename="old.wav", status=JobStatus.COMPLETED, quality_warning="41% 重複")
@@ -403,6 +419,22 @@ class TestDashboardRoutes:
         recent = html[html.index('<div id="home-recent"') :]
         assert recent.startswith('<div id="home-recent" class="contents" hx-swap-oob="morph">')
         assert f'href="/viewer/{job.id}"' in recent
+
+    def test_recent_leads_with_the_latest_to_finish(self, client, db):
+        """A long job submitted first and finished last still shows, ahead of
+        five shorter ones submitted after it that filled the list."""
+        long_job = Job(filename="long.m4a", status=JobStatus.COMPLETED)
+        long_job.created_at, long_job.updated_at = "2026-12-01T00:00:00+00:00", "2026-12-01T05:00:00+00:00"
+        db.insert_job(long_job)
+        for i in range(5):
+            short = Job(filename=f"short-{i}.m4a", status=JobStatus.COMPLETED)
+            short.created_at, short.updated_at = f"2026-12-01T01:0{i}:00+00:00", f"2026-12-01T02:0{i}:00+00:00"
+            db.insert_job(short)
+
+        html = client.get("/").text
+
+        recent = html[html.index('<div id="home-recent"') :]
+        assert re.findall(r'href="/viewer/([0-9a-f]+)"', recent)[0] == long_job.id
 
     def test_the_empty_state_leaves_with_the_first_job(self, client, db):
         assert ui_labels.HOME_EMPTY in client.get("/").text
