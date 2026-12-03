@@ -1564,6 +1564,29 @@ class TestViewerRoutes:
         assert ':aria-valuenow="Math.min(Math.round(t), Math.round(duration))"' in html
         assert '+ formatTime(duration)">' in html
 
+    @pytest.mark.parametrize("with_media", [True, False])
+    def test_viewer_timeline_uses_the_last_segment_when_no_duration_was_recorded(
+        self, client, db, filestore, with_media
+    ):
+        """preprocess stores a duration of 0 when probing the audio fails; the
+        strip, total and player still need a scale, with or without media."""
+        result = TranscriptResult(
+            segments=[Segment(start=0.0, end=3.0, text="a", speaker="A"), Segment(start=4.0, end=7.6, text="b")],
+            language="zh",
+            duration=0.0,
+        )
+        job = Job(filename="talk.mp3", status=JobStatus.COMPLETED, language="zh")
+        job.result_path = str(filestore.save_result(job.id, result))
+        db.insert_job(job)
+        if with_media:
+            _give_media(filestore, job)
+
+        html = client.get(f"/viewer/{job.id}").text
+
+        assert 'x-data="viewerPlayer(7.6)"' in html
+        assert 'aria-valuemax="8"' in html
+        assert html.count('class="player-turn') == 2
+
     def test_viewer_without_media_keeps_the_timeline_to_jump_through_the_text(self, client, db, filestore):
         job = _create_transcript(db, filestore, [Segment(start=0.0, end=4.0, text="a")])
 
