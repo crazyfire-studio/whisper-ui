@@ -91,18 +91,10 @@ async def dashboard_active_fragment(
         name="_dashboard_active.html",
         context={
             **_active_context(db, redis, settings, owner_id),
-            # The summary strip rides along out of band so its figures match.
+            # The summary strip and the attention list ride along out of band,
+            # so a job that fails between polls shows up in both at once.
             **_summary_context(db, owner_id),
             **_attention_context(db, owner_id),
-            "summary_oob": True,
+            "home_oob": True,
         },
-    )
-
-
-@router.get("/dashboard/attention", response_class=HTMLResponse)
-async def dashboard_attention_fragment(request: Request, db: DbDep, user: CurrentUserDep):
-    return templates.TemplateResponse(
-        request=request,
-        name="_home_attention.html",
-        context=_attention_context(db, owner_filter(user)),
     )

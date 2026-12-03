@@ -290,21 +290,35 @@ class TestDashboardRoutes:
         db.insert_job(recent)
         db.insert_job(old)
 
-        html = client.get("/dashboard/attention").text
+        html = client.get("/dashboard/active").text
 
-        assert f'href="/viewer/{recent.id}"' in html
-        assert f'href="/viewer/{old.id}"' not in html
+        attention = html[html.index('<div id="home-attention"') :]
+        assert f'href="/viewer/{recent.id}"' in attention
+        assert f'href="/viewer/{old.id}"' not in attention
 
     def test_home_shows_no_attention_section_when_nothing_needs_action(self, client):
-        html = client.get("/dashboard/attention").text
+        html = client.get("/").text
 
-        assert 'id="home-attention"' in html
+        assert '<div id="home-attention">' in html
         assert 'id="attention-title"' not in html
 
-    def test_attention_refetches_after_retry_or_delete(self, client):
-        html = client.get("/dashboard/attention").text
+    def test_a_job_failing_between_polls_brings_its_retry_with_the_next_poll(self, client, db):
+        """The strip's attention figure links to the list, so both must arrive
+        in the same poll; the list used to wait for a refreshJobList."""
+        job = Job(filename="meeting.m4a", status=JobStatus.PROCESSING)
+        db.insert_job(job)
+        assert 'id="attention-title"' not in client.get("/").text
+        job.status = JobStatus.FAILED
+        job.error = "音訊前處理失敗。"
+        db.update_job(job)
 
-        assert 'hx-trigger="refreshJobList from:body"' in html
+        html = client.get("/dashboard/active").text
+
+        attention = html[html.index('<div id="home-attention"') :]
+        assert attention.startswith('<div id="home-attention" hx-swap-oob="morph">')
+        assert 'id="attention-title"' in attention
+        assert f'hx-post="/jobs/{job.id}/retry"' in attention
+        assert 'href="#attention-title"' in html
 
     def test_home_summary_counts_active_and_todays_jobs(self, client, db):
         db.insert_job(Job(filename="a.mp3", status=JobStatus.PROCESSING))
