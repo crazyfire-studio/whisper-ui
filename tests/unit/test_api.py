@@ -90,8 +90,7 @@ class TestApiKeyManagement:
         assert keys[0]["is_active"] is True
 
     def test_revoke_key(self, client, db):
-        resp = client.post("/api/v1/keys", data={"name": "revoke-me"})
-        raw_key = resp.json()["key"]
+        client.post("/api/v1/keys", data={"name": "revoke-me"})
 
         keys = client.get("/api/v1/keys").json()["keys"]
         key_id = keys[0]["id"]
