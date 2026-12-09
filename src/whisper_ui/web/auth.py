@@ -56,7 +56,7 @@ PUBLIC_PATHS = frozenset({"/login", "/register", "/logout", "/health", "/metrics
 
 # Path prefixes that never require authentication. ``/static/`` covers
 # CSS, vendored JS, and any future static assets.
-PUBLIC_PREFIXES = ("/static/", "/shared/")
+PUBLIC_PREFIXES = ("/static/", "/shared/", "/api/v1/")
 
 # HTTP methods that require CSRF protection. GET / HEAD / OPTIONS are
 # considered safe; the route handlers must not perform mutating actions
@@ -163,7 +163,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # work without a session cookie. /health in particular should answer
         # even before the bootstrap latch has been resolved, so external
         # monitors don't see the app as down during initial setup.
-        if path == "/health" or path.startswith(PUBLIC_PREFIXES):
+        if path == "/health" or path.startswith(("/static/", "/shared/")):
             return await call_next(request)
 
         db = request.app.state.db
@@ -187,8 +187,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         # CSRF check on mutating verbs runs before authentication so a
         # missing-Origin POST is rejected even if an attacker somehow has
-        # a valid session cookie cached.
-        if request.method in MUTATING_METHODS and not _check_csrf(request):
+        # a valid session cookie cached. API endpoints under /api/ use
+        # Bearer token auth and are not vulnerable to CSRF.
+        if request.method in MUTATING_METHODS and not path.startswith("/api/") and not _check_csrf(request):
             logger.warning(
                 "CSRF check failed for %s %s (origin=%r referer=%r host=%r)",
                 request.method,
