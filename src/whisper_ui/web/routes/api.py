@@ -29,7 +29,7 @@ from whisper_ui.web.api_auth import (
     key_prefix,
 )
 from whisper_ui.web.auth import owner_filter
-from whisper_ui.web.deps import CurrentUserDep, DbDep, FileStoreDep, RedisDep, SettingsDep
+from whisper_ui.web.deps import CurrentUserDep, DbDep, FileStoreDep, RedisDep, SettingsDep  # noqa: TC001
 from whisper_ui.web.validation import clamp_num_speakers, mark_enqueue_failed, validate_upload_options
 from whisper_ui.worker.pipeline_dispatcher import enqueue_pipeline
 from whisper_ui.worker.progress import RedisProgressReporter
@@ -125,7 +125,7 @@ async def api_transcribe(
         await asyncio.to_thread(enqueue_pipeline, job, redis=redis, settings=settings, filestore=filestore)
     except Exception:
         mark_enqueue_failed(job, db)
-        raise HTTPException(status_code=500, detail="Failed to enqueue transcription job")
+        raise HTTPException(status_code=500, detail="Failed to enqueue transcription job") from None
 
     return {
         "job_id": job.id,
