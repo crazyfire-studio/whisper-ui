@@ -318,7 +318,7 @@ def create_app() -> FastAPI:
     application.add_middleware(
         UploadSizeLimitMiddleware,
         max_bytes=settings.max_upload_request_size,
-        paths=frozenset({"/upload"}),
+        paths=frozenset({"/upload", "/api/v1/transcribe"}),
         message=ui_labels.UPLOAD_REQUEST_TOO_LARGE.format(limit=format_size(settings.max_upload_request_size)),
     )
     application.add_middleware(SecurityHeadersMiddleware)
@@ -343,7 +343,7 @@ def create_app() -> FastAPI:
     templates.env.globals["export_formats"] = available_formats()
 
     # Routes
-    from whisper_ui.web.routes import admin, auth_routes, dashboard, jobs, metrics, shared, upload, viewer
+    from whisper_ui.web.routes import admin, api, auth_routes, dashboard, jobs, metrics, shared, upload, viewer
 
     application.include_router(auth_routes.router)
     application.include_router(dashboard.router)
@@ -353,6 +353,7 @@ def create_app() -> FastAPI:
     application.include_router(shared.router)
     application.include_router(admin.router)
     application.include_router(metrics.router)
+    application.include_router(api.router)
 
     @application.get("/health")
     async def health():

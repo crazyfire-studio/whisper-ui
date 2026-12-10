@@ -8,6 +8,7 @@ logger = logging.getLogger(__name__)
 
 _CREATE_INDEX_RE = re.compile(r"CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (\w+)", re.IGNORECASE)
 _DROP_INDEX_RE = re.compile(r"DROP INDEX IF EXISTS (\w+)", re.IGNORECASE)
+_CREATE_TABLE_RE = re.compile(r"CREATE TABLE IF NOT EXISTS (\w+)", re.IGNORECASE)
 
 
 # RETURNING clause requires SQLite 3.35+. recover_stale_jobs depends on it
@@ -105,6 +106,21 @@ _MIGRATIONS: list[str] = [
     # token maps to at most one job.
     "ALTER TABLE jobs ADD COLUMN share_token TEXT",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_share_token ON jobs(share_token)",
+    # API keys for programmatic /api/v1 access. Each key is stored as a
+    # SHA-256 hash with a short prefix for fast lookup.
+    """CREATE TABLE IF NOT EXISTS api_keys (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        key_hash TEXT NOT NULL,
+        prefix TEXT NOT NULL,
+        name TEXT NOT NULL DEFAULT 'default',
+        is_active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        last_used_at TEXT,
+        FOREIGN KEY (user_id) REFERENCES users(id)
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_api_keys_prefix ON api_keys(prefix)",
+    "CREATE INDEX IF NOT EXISTS idx_api_keys_user_id ON api_keys(user_id)",
 ]
 
 
@@ -159,11 +175,18 @@ def _is_already_applied(conn: sqlite3.Connection, sql: str) -> bool:
     applied — misleading INFO noise in an audit trail. Column migrations
     keep relying on the "duplicate column" error instead.
     """
+    if match := _CREATE_TABLE_RE.match(sql):
+        return _table_exists(conn, match.group(1))
     if match := _CREATE_INDEX_RE.match(sql):
         return _index_exists(conn, match.group(1))
     if match := _DROP_INDEX_RE.match(sql):
         return not _index_exists(conn, match.group(1))
     return False
+
+
+def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
+    row = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone()
+    return row is not None
 
 
 def _index_exists(conn: sqlite3.Connection, name: str) -> bool:
