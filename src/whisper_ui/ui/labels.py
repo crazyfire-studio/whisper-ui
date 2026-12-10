@@ -367,6 +367,32 @@ ADMIN_JOBS_OWNER_UNKNOWN = "（無擁有者）"
 ADMIN_NAV_USERS = "使用者"
 ADMIN_NAV_JOBS = "所有任務"
 
+# -- API Keys --
+NAV_API_KEYS = "API 金鑰"
+API_KEYS_HEADER = "API 金鑰"
+API_KEYS_DESCRIPTION = "產生 API 金鑰，讓程式或 AI 代理透過 API 上傳檔案並取得逐字稿。"
+API_KEYS_NAME = "名稱"
+API_KEYS_KEY_PREFIX = "金鑰前綴"
+API_KEYS_STATUS = "狀態"
+API_KEYS_CREATED = "建立時間"
+API_KEYS_LAST_USED = "最後使用"
+API_KEYS_NEVER_USED = "從未使用"
+API_KEYS_ACTIONS = "操作"
+API_KEYS_ACTIVE = "啟用"
+API_KEYS_REVOKED = "已撤銷"
+API_KEYS_REVOKE = "撤銷"
+API_KEYS_CREATE = "產生金鑰"
+API_KEYS_CREATE_HEADER = "產生新的 API 金鑰"
+API_KEYS_NAME_PLACEHOLDER = "例如：我的 AI 助手"
+API_KEYS_CREATED_SUCCESS = "API 金鑰已產生，請複製並妥善保存——此金鑰只會顯示一次。"
+API_KEYS_REVOKED_SUCCESS = "API 金鑰已撤銷。"
+API_KEYS_EMPTY = "尚未產生任何 API 金鑰。"
+API_KEYS_COPY = "複製金鑰"
+API_KEYS_COPIED = "已複製！"
+API_KEYS_USAGE_TITLE = "使用方式"
+API_KEYS_USAGE_UPLOAD = "上傳檔案"
+API_KEYS_USAGE_POLL = "查詢結果"
+
 
 # -- Status display --
 STATUS_LABELS: dict[str, str] = {

@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon_copy, icon_check %}
+
+{% block title %}{{ labels.API_KEYS_HEADER }} — Whisper UI{% endblock %}
+
+{% block content %}
+<h1 class="text-2xl font-medium mb-2">{{ labels.API_KEYS_HEADER }}</h1>
+<p class="text-sm text-muted mb-6">{{ labels.API_KEYS_DESCRIPTION }}</p>
+
+{# New key display (only shown after creation) #}
+{% if new_key %}
+<div class="alert alert-success mb-6" x-data="{ copied: false }">
+  <div class="flex flex-col gap-2 w-full">
+    <span class="font-medium">{{ labels.API_KEYS_CREATED_SUCCESS }}</span>
+    <div class="flex items-center gap-2">
+      <code class="bg-base-100 px-3 py-2 rounded text-sm break-all flex-1 select-all font-mono">{{ new_key }}</code>
+      <button type="button" class="btn btn-sm btn-ghost shrink-0"
+              @click="navigator.clipboard.writeText('{{ new_key }}'); copied = true; setTimeout(() => copied = false, 2000)">
+        <template x-if="!copied">{{ icon_copy("w-4 h-4") }}</template>
+        <template x-if="copied">{{ icon_check("w-4 h-4 text-success") }}</template>
+        <span x-text="copied ? '{{ labels.API_KEYS_COPIED }}' : '{{ labels.API_KEYS_COPY }}'"></span>
+      </button>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{# Key list #}
+{% if keys %}
+<div class="overflow-x-auto mb-8">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>{{ labels.API_KEYS_NAME }}</th>
+        <th>{{ labels.API_KEYS_KEY_PREFIX }}</th>
+        <th>{{ labels.API_KEYS_STATUS }}</th>
+        <th>{{ labels.API_KEYS_CREATED }}</th>
+        <th>{{ labels.API_KEYS_LAST_USED }}</th>
+        <th class="text-right">{{ labels.API_KEYS_ACTIONS }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for key in keys %}
+      <tr>
+        <td class="font-medium">{{ key.name }}</td>
+        <td><code class="text-xs">{{ key.prefix }}</code></td>
+        <td>
+          {% if key.is_active %}
+          <span class="badge badge-success">{{ labels.API_KEYS_ACTIVE }}</span>
+          {% else %}
+          <span class="badge badge-ghost">{{ labels.API_KEYS_REVOKED }}</span>
+          {% endif %}
+        </td>
+        <td class="text-xs text-muted">{{ key.created_at[:TIMESTAMP_DISPLAY_LENGTH] }}</td>
+        <td class="text-xs text-muted">{{ key.last_used_at[:TIMESTAMP_DISPLAY_LENGTH] if key.last_used_at else labels.API_KEYS_NEVER_USED }}</td>
+        <td class="text-right">
+          {% if key.is_active %}
+          <form method="post" action="/api-keys/{{ key.id }}/revoke">
+            <button type="submit" class="btn btn-xs btn-warning">{{ labels.API_KEYS_REVOKE }}</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+{% if not new_key %}
+<p class="text-muted mb-8">{{ labels.API_KEYS_EMPTY }}</p>
+{% endif %}
+{% endif %}
+
+{# Create new key form #}
+<div class="card bg-base-200 border border-line mb-8">
+  <div class="card-body">
+    <h2 class="card-title text-base">{{ labels.API_KEYS_CREATE_HEADER }}</h2>
+    <form method="post" action="/api-keys" class="flex flex-col sm:flex-row gap-3 items-end">
+      <div class="flex-1 w-full">
+        <label class="label" for="key-name"><span class="label-text">{{ labels.API_KEYS_NAME }}</span></label>
+        <input id="key-name" name="name" type="text" maxlength="100"
+               placeholder="{{ labels.API_KEYS_NAME_PLACEHOLDER }}"
+               class="input input-bordered input-sm w-full">
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">{{ labels.API_KEYS_CREATE }}</button>
+    </form>
+  </div>
+</div>
+
+{# Usage instructions #}
+<div class="card bg-base-200 border border-line">
+  <div class="card-body">
+    <h2 class="card-title text-base">{{ labels.API_KEYS_USAGE_TITLE }}</h2>
+    <div class="space-y-4 text-sm">
+      <div>
+        <p class="font-medium mb-1">1. {{ labels.API_KEYS_USAGE_UPLOAD }}</p>
+        <pre class="bg-base-100 p-3 rounded overflow-x-auto text-xs"><code>curl -X POST {{ request.url.scheme }}://{{ request.url.netloc }}/api/v1/transcribe \
+  -H "Authorization: Bearer &lt;YOUR_API_KEY&gt;" \
+  -F "file=@audio.mp3" \
+  -F "language=zh"</code></pre>
+      </div>
+      <div>
+        <p class="font-medium mb-1">2. {{ labels.API_KEYS_USAGE_POLL }}</p>
+        <pre class="bg-base-100 p-3 rounded overflow-x-auto text-xs"><code>curl {{ request.url.scheme }}://{{ request.url.netloc }}/api/v1/jobs/{job_id} \
+  -H "Authorization: Bearer &lt;YOUR_API_KEY&gt;"</code></pre>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -343,7 +343,18 @@ def create_app() -> FastAPI:
     templates.env.globals["export_formats"] = available_formats()
 
     # Routes
-    from whisper_ui.web.routes import admin, api, auth_routes, dashboard, jobs, metrics, shared, upload, viewer
+    from whisper_ui.web.routes import (
+        admin,
+        api,
+        api_keys,
+        auth_routes,
+        dashboard,
+        jobs,
+        metrics,
+        shared,
+        upload,
+        viewer,
+    )
 
     application.include_router(auth_routes.router)
     application.include_router(dashboard.router)
@@ -353,6 +364,7 @@ def create_app() -> FastAPI:
     application.include_router(shared.router)
     application.include_router(admin.router)
     application.include_router(metrics.router)
+    application.include_router(api_keys.router)
     application.include_router(api.router)
 
     @application.get("/health")
