@@ -87,7 +87,7 @@ services:
       - "8080:8000"
     environment:
       !!merge <<: [*core-env, *timeout-env]
-      WHISPER_MODEL: ${WHISPER_MODEL:-large-v3}
+      WHISPER_MODEL: ${WHISPER_MODEL:-breeze-asr-25}
       # The frontend only needs to know whether a token exists (it enables
       # the diarization toggle) and never calls Hugging Face, so it gets a
       # placeholder instead of the token itself (least privilege).
@@ -217,7 +217,7 @@ services:
       # `WORKER_GPU_QUEUES=whisper:gpu default` and add the `io` profile so
       # a dedicated worker-io handles download / preprocess / llm_correction.
       WORKER_QUEUES: ${WORKER_GPU_QUEUES:-whisper:gpu whisper:io whisper:cpu whisper:llm default}
-      WHISPER_MODEL: ${WHISPER_MODEL:-large-v3}
+      WHISPER_MODEL: ${WHISPER_MODEL:-breeze-asr-25}
       COMPUTE_TYPE: ${COMPUTE_TYPE:-int8_float16}
       DEVICE: cuda
       BATCH_SIZE: ${BATCH_SIZE:-4}
@@ -284,7 +284,7 @@ services:
     environment:
       !!merge <<: [*core-env, *timeout-env, *llm-env, *download-env, *gpu-lifecycle-env]
       WORKER_QUEUES: ${WORKER_ROCM_QUEUES:-whisper:gpu whisper:io whisper:cpu whisper:llm default}
-      WHISPER_MODEL: ${WHISPER_MODEL:-large-v3}
+      WHISPER_MODEL: ${WHISPER_MODEL:-breeze-asr-25}
       DEVICE: rocm
       # CTranslate2 has no ROCm backend; transcribe via whisper.cpp (HIP).
       TRANSCRIBE_BACKEND: whispercpp

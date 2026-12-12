@@ -8,7 +8,7 @@ import pytest
 from tests.conftest import authed_test_client, flash_messages
 from tests.helpers.store import list_jobs, save_upload
 from whisper_ui.core.constants import MAX_BATCH_SIZE, MULTIPART_HEADROOM_BYTES
-from whisper_ui.core.languages import LANGUAGE_LABELS
+from whisper_ui.core.languages import BREEZE_MODEL, FALLBACK_WHISPER_MODEL, LANGUAGE_LABELS
 from whisper_ui.core.models import Job, JobStatus, Segment, TranscriptResult
 from whisper_ui.ui import labels as ui_labels
 from whisper_ui.web.app import create_app
@@ -482,6 +482,12 @@ class TestUploadRoutes:
         resp = client.get("/upload")
         assert resp.status_code == 200
         assert ui_labels.UPLOAD_HEADER in resp.text
+
+    def test_upload_page_defaults_to_breeze_and_names_its_languages(self, client):
+        html = client.get("/upload").text
+
+        assert f'<option value="{BREEZE_MODEL}" selected>' in html
+        assert ui_labels.UPLOAD_MODEL_BREEZE_HINT in html
 
     def test_upload_page_defaults_to_files_tab(self, client):
         resp = client.get("/upload")
@@ -1053,6 +1059,14 @@ class TestJobsRoutes:
 
         assert resp.status_code == 204
         assert mock_enqueue.call_args[0][0].language == "auto"
+
+    @pytest.mark.parametrize(("language", "expected"), [("en", BREEZE_MODEL), ("auto", FALLBACK_WHISPER_MODEL)])
+    def test_re_transcribe_records_the_model_the_language_runs_on(self, client, db, filestore, language, expected):
+        src = _completed_upload_job_with_audio(db, filestore)
+        with patch("whisper_ui.web.routes.jobs.enqueue_pipeline") as mock_enqueue:
+            client.post(f"/jobs/{src.id}/re-transcribe", data={"language": language, "model_name": BREEZE_MODEL})
+
+        assert mock_enqueue.call_args[0][0].model_name == expected
 
     def test_re_transcribe_invalid_language_is_escaped_in_response(self, client, db, filestore):
         # The 400 reflects the form value back as text/html; markup in the
@@ -2097,6 +2111,14 @@ class TestUploadPost:
         file_list = files or [("files", ("test.mp3", b"fake audio data", "audio/mpeg"))]
         return client.post("/upload", data=data, files=file_list, follow_redirects=False)
 
+    @pytest.mark.parametrize(("language", "expected"), [("zh", BREEZE_MODEL), ("ja", FALLBACK_WHISPER_MODEL)])
+    def test_upload_records_the_model_the_language_runs_on(self, client, db, language, expected):
+        with patch("whisper_ui.web.routes.upload.enqueue_pipeline") as mock_enqueue:
+            self._upload(client, language=language, model_name=BREEZE_MODEL)
+
+        assert mock_enqueue.call_args[0][0].model_name == expected
+        assert list_jobs(db)[0].model_name == expected
+
     def test_upload_post_redirects_to_clean_home_and_flashes(self, client, app):
         with patch("whisper_ui.web.routes.upload.enqueue_pipeline"):
             resp = self._upload(client)
@@ -2493,6 +2515,12 @@ class TestUploadURLPost:
         assert resp.headers["location"] == "/"
         page = client.get("/jobs")
         assert flash_messages(page.text) == [ui_labels.TOAST_UPLOAD_SUCCESS.replace("{count}", "1")]
+
+    def test_upload_url_runs_breeze_with_auto_detect_on_the_fallback(self, client, db):
+        with patch("whisper_ui.web.routes.upload.enqueue_pipeline"):
+            self._post_url(client, language="auto", model_name=BREEZE_MODEL)
+
+        assert list_jobs(db)[0].model_name == FALLBACK_WHISPER_MODEL
 
     def test_upload_url_creates_job_with_source_url(self, client, app, db):
         with patch("whisper_ui.web.routes.upload.enqueue_pipeline"):

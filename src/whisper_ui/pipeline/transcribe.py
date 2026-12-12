@@ -3,13 +3,14 @@ from __future__ import annotations
 import gc
 import inspect
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from rq.timeouts import BaseTimeoutException
 
 from whisper_ui.core.device import release_gpu_memory
 from whisper_ui.core.exceptions import TranscriptionError
-from whisper_ui.core.languages import AUTO_LANGUAGE, DEFAULT_WHISPER_MODEL
+from whisper_ui.core.languages import AUTO_LANGUAGE, BREEZE_MODEL, DEFAULT_WHISPER_MODEL
 from whisper_ui.core.messages import TRANSCRIBE_DONE, TRANSCRIBE_LOADING, TRANSCRIBE_RUNNING
 
 if TYPE_CHECKING:
@@ -22,6 +23,13 @@ logger = logging.getLogger(__name__)
 # so the bar visibly settles after the last chunk lands.
 _TRANSCRIBE_CALLBACK_START = 0.1
 _TRANSCRIBE_CALLBACK_END = 0.95
+
+# CTranslate2 models faster-whisper cannot fetch by name: model name -> (repo,
+# revision, subfolder). The revision is pinned so a later push to a third-party
+# repo cannot change the weights a deployment runs.
+_CT2_SOURCES: dict[str, tuple[str, str, str]] = {
+    BREEZE_MODEL: ("shdennlin/breeze-asr-25-ct2", "70660216b01a6f6b7b8c5690767a4763df61755f", "float16"),
+}
 
 
 class TranscribeStage:
@@ -52,7 +60,7 @@ class TranscribeStage:
             import whisperx
 
             self._model = whisperx.load_model(
-                self._model_name,
+                _resolve_whisper_arch(self._model_name),
                 device=self._device,
                 compute_type=self._compute_type,
                 language=whisper_language,
@@ -91,6 +99,23 @@ class TranscribeStage:
             self._model = None
             gc.collect()
             release_gpu_memory()
+
+
+def _resolve_whisper_arch(model_name: str) -> str:
+    """Return what whisperx.load_model takes for ``model_name``.
+
+    faster-whisper downloads the OpenAI sizes by name. A model in
+    ``_CT2_SOURCES`` is fetched from its repo into the HF_HOME cache first and
+    passed as a local directory.
+    """
+    source = _CT2_SOURCES.get(model_name)
+    if source is None:
+        return model_name
+    repo, revision, subfolder = source
+    from huggingface_hub import snapshot_download
+
+    root = snapshot_download(repo_id=repo, revision=revision, allow_patterns=[f"{subfolder}/*"])
+    return str(Path(root) / subfolder)
 
 
 def _supports_progress_callback(transcribe_fn: Any) -> bool:

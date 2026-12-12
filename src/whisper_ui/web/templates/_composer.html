@@ -199,6 +199,7 @@
           <option value="{{ model }}" {% if model == default_model %}selected{% endif %}>{{ model }}</option>
           {% endfor %}
         </select>
+        <span class="text-xs text-muted">{{ labels.UPLOAD_MODEL_BREEZE_HINT }}</span>
       </label>
       <label class="flex flex-col gap-1 text-sm" for="upload-num-speakers">
         {{ labels.UPLOAD_SPEAKER_COUNT }}
