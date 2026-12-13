@@ -17,7 +17,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
-from whisper_ui.core.languages import DEFAULT_WHISPER_MODEL
+from whisper_ui.core.languages import DEFAULT_WHISPER_MODEL, model_for_language
 from whisper_ui.core.models import Job, JobStatus
 from whisper_ui.pipeline.preprocess import SUPPORTED_EXTENSIONS
 from whisper_ui.web.api_auth import (
@@ -80,6 +80,7 @@ async def api_transcribe(
     option_error = validate_upload_options(language, model_name)
     if option_error:
         raise HTTPException(status_code=400, detail=option_error.message)
+    model_name = model_for_language(model_name, language)
 
     if not file.filename:
         raise HTTPException(status_code=400, detail="No file provided")

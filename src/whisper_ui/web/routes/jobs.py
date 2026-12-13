@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, Response
 from markupsafe import escape
 
 from whisper_ui.core.constants import DEFAULT_JOBS_PER_PAGE, MAX_BULK_ACTION_IDS
-from whisper_ui.core.languages import DEFAULT_WHISPER_MODEL
+from whisper_ui.core.languages import DEFAULT_WHISPER_MODEL, model_for_language
 from whisper_ui.core.models import Job, JobStatus
 from whisper_ui.ui import labels as ui_labels
 from whisper_ui.web.auth import owner_filter
@@ -383,6 +383,7 @@ async def re_transcribe_job(
     option_error = validate_upload_options(language, model_name)
     if option_error:
         return HTMLResponse(escape(option_error.message), status_code=400)
+    model_name = model_for_language(model_name, language)
 
     # Flat chain: every version points at the original root so grouping is a
     # single lookup. Re-transcribing a version re-roots to the same source.

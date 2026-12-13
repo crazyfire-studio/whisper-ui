@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from rq.timeouts import BaseTimeoutException
 
 from whisper_ui.core.exceptions import TranscriptionError
-from whisper_ui.core.languages import AUTO_LANGUAGE, DEFAULT_WHISPER_MODEL
+from whisper_ui.core.languages import AUTO_LANGUAGE, BREEZE_MODEL, DEFAULT_WHISPER_MODEL
 from whisper_ui.core.messages import TRANSCRIBE_DONE, TRANSCRIBE_LOADING, TRANSCRIBE_RUNNING
 
 if TYPE_CHECKING:
@@ -22,6 +22,17 @@ logger = logging.getLogger(__name__)
 # ``ggml-<model>.bin`` (e.g. ggml-large-v3.bin). Downloaded lazily and cached
 # under HF_HOME (the worker mounts that on the model-cache volume).
 _GGML_HF_REPO = "ggerganov/whisper.cpp"
+
+# GGML models published outside that repo: model name -> (repo, file name,
+# revision). The revision is pinned so a later push to a third-party repo
+# cannot change the weights a deployment runs.
+_GGML_SOURCES: dict[str, tuple[str, str, str]] = {
+    BREEZE_MODEL: (
+        "shdennlin/breeze-asr-25-ggml",
+        "ggml-breeze-asr-25-f16.bin",
+        "36c726093efe1760d1dd39c3cfe8b6a7282437d1",
+    ),
+}
 
 # Silero VAD models in GGML format live in a separate ggml-org repo; resolved
 # and cached exactly like the main model above.
@@ -148,17 +159,22 @@ class WhisperCppTranscribeStage:
         """Return a path to the GGML model file, downloading it if needed.
 
         A pre-baked file under ``model_dir`` wins (offline images); otherwise
-        fetch ``ggml-<model>.bin`` from the Hugging Face hub, cached under
-        HF_HOME so repeat runs do not re-download.
+        fetch ``ggml-<model>.bin`` (or the file ``_GGML_SOURCES`` names) from
+        the Hugging Face hub, cached under HF_HOME so repeat runs do not
+        re-download.
         """
-        filename = f"ggml-{self._model_name}.bin"
+        repo, filename, revision = _GGML_SOURCES.get(
+            self._model_name, (_GGML_HF_REPO, f"ggml-{self._model_name}.bin", None)
+        )
         if self._model_dir is not None:
             candidate = self._model_dir / filename
             if candidate.is_file():
                 return str(candidate)
         from huggingface_hub import hf_hub_download
 
-        return hf_hub_download(repo_id=_GGML_HF_REPO, filename=filename)
+        if revision is None:
+            return hf_hub_download(repo_id=repo, filename=filename)
+        return hf_hub_download(repo_id=repo, filename=filename, revision=revision)
 
     def _resolve_vad_model_path(self) -> str:
         """Return a path to the GGML VAD model file, downloading it if needed.

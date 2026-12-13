@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import io
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from tests.conftest import authed_test_client
+from whisper_ui.core.languages import BREEZE_MODEL, FALLBACK_WHISPER_MODEL
 from whisper_ui.core.models import Job, JobStatus, TranscriptResult
 from whisper_ui.web.api_auth import API_KEY_PREFIX, generate_api_key, hash_api_key, key_prefix
 from whisper_ui.web.app import create_app
@@ -137,6 +138,20 @@ class TestApiTranscribe:
             data = resp.json()
             assert "job_id" in data
             assert data["status"] == "queued"
+
+    @pytest.mark.parametrize(("language", "expected"), [("en", BREEZE_MODEL), ("ko", FALLBACK_WHISPER_MODEL)])
+    def test_transcribe_records_the_model_the_language_runs_on(self, anon_client, db, test_user, language, expected):
+        raw_key = _create_api_key(db, test_user.id)
+        with patch("whisper_ui.web.routes.api.enqueue_pipeline") as mock_enqueue:
+            resp = anon_client.post(
+                "/api/v1/transcribe",
+                headers={"Authorization": f"Bearer {raw_key}"},
+                files={"file": ("test.wav", io.BytesIO(b"\x00" * 1024), "audio/wav")},
+                data={"language": language, "model_name": BREEZE_MODEL},
+            )
+
+        assert resp.status_code == 200
+        assert mock_enqueue.call_args[0][0].model_name == expected
 
     def test_transcribe_unsupported_format(self, anon_client, db, test_user):
         raw_key = _create_api_key(db, test_user.id)

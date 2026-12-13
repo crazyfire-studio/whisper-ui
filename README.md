@@ -1,7 +1,8 @@
 # Whisper-UI
 
 Speech-to-text system using [faster-whisper](https://github.com/SYSTRAN/faster-whisper)
-(large-v3, int8_float16 on GPU) with speaker diarization via
+([Breeze-ASR-25](https://huggingface.co/MediaTek-Research/Breeze-ASR-25) by default,
+int8_float16 on GPU) with speaker diarization via
 [pyannote-audio](https://github.com/pyannote/pyannote-audio),
 a [FastAPI](https://fastapi.tiangolo.com/) + [htmx](https://htmx.org/) + [Alpine.js](https://alpinejs.dev/) web interface,
 and Docker deployment (NVIDIA GPU / CPU / AMD ROCm).
@@ -98,8 +99,8 @@ docker compose --profile rocm up -d
 ```
 
 The first run compiles whisper.cpp for the target GPU arch and downloads the
-GGML model (`ggml-large-v3.bin`), so allow extra time. On every `DEVICE=rocm`
-worker the MIOpen backend is disabled (native HIP kernels are used instead) to
+GGML model (Breeze-ASR-25 by default, about 3.1 GB), so allow extra time. On
+every `DEVICE=rocm` worker the MIOpen backend is disabled (native HIP kernels are used instead) to
 avoid a known `miopenStatusUnknownError` in pyannote's segmentation model,
 first observed on gfx1151.
 
@@ -163,7 +164,7 @@ All settings are configured via environment variables (`.env` file):
 
 | Variable                      | Default                             | Description                                                                                                                                                                                                                                                                                                                                    |
 | ----------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `WHISPER_MODEL`               | `large-v3`                          | Whisper model variant (see model list below)                                                                                                                                                                                                                                                                                                   |
+| `WHISPER_MODEL`               | `breeze-asr-25`                     | Default model in the upload form (see model list below)                                                                                                                                                                                                                                                                                        |
 | `COMPUTE_TYPE`                | `int8_float16` (GPU) / `int8` (CPU) | CTranslate2 compute type                                                                                                                                                                                                                                                                                                                       |
 | `DEVICE`                      | `auto`                              | Inference device; compose profiles set `cuda` (GPU) / `rocm` (AMD) / `cpu` (CPU)                                                                                                                                                                                                                                                               |
 | `TRANSCRIBE_BACKEND`          | `whisperx`                          | `whisperx` (CTranslate2, CUDA/CPU) or `whispercpp` (whisper.cpp HIP; set by the rocm profile)                                                                                                                                                                                                                                                  |
@@ -180,11 +181,19 @@ All settings are configured via environment variables (`.env` file):
 | `PIP_INDEX_URL`               | (empty)                             | Custom PyPI mirror for Docker builds                                                                                                                                                                                                                                                                                                           |
 | `WHISPER_UI_VERSION`          | `latest`                            | Docker image version tag to pull                                                                                                                                                                                                                                                                                                               |
 
-**Whisper models:** `tiny`, `tiny.en`, `base`, `base.en`, `small`, `small.en`, `medium`, `medium.en`, `large-v1`, `large-v2`, `large-v3`, `large-v3-turbo`
+**Whisper models:** `tiny`, `tiny.en`, `base`, `base.en`, `small`, `small.en`, `medium`, `medium.en`, `large-v1`, `large-v2`, `large-v3`, `large-v3-turbo`, `breeze-asr-25`
+
+`breeze-asr-25` is MediaTek Research's [Breeze-ASR-25](https://huggingface.co/MediaTek-Research/Breeze-ASR-25),
+a Whisper-large-v2 fine-tune for Taiwanese Mandarin and Mandarin-English code-switching.
+It was trained on Chinese and English only, so a job in another language, or with
+auto-detect, runs on `large-v3` and records that model. The weights come from
+community conversions pinned to a revision:
+[GGML](https://huggingface.co/shdennlin/breeze-asr-25-ggml) for whisper.cpp and
+[CTranslate2](https://huggingface.co/shdennlin/breeze-asr-25-ct2) for faster-whisper.
 
 > **Tip:** For CPU deployment, use smaller models (`base`, `small`) for reasonable
-> processing times. GPU deployment with `large-v3` and `int8_float16` gives the
-> best accuracy-to-speed ratio.
+> processing times. On GPU, `breeze-asr-25` is the default for Chinese and English;
+> `large-v3` covers the other languages.
 
 ### Multi-user authentication
 
@@ -624,14 +633,14 @@ uv run uvicorn whisper_ui.web.app:app --reload --reload-dir=src
 
 ## Tech Stack
 
-| Component           | Technology                                                      |
-| ------------------- | --------------------------------------------------------------- |
-| STT Engine          | faster-whisper large-v3 via WhisperX; whisper.cpp (HIP) on ROCm |
-| Speaker Diarization | pyannote-audio (optional, requires HF token)                    |
-| Task Queue          | RQ + Redis                                                      |
-| Frontend            | FastAPI + htmx + Alpine.js                                      |
-| Storage             | SQLite + local filesystem                                       |
-| Containerization    | Docker Compose (NVIDIA GPU / CPU / AMD ROCm)                    |
+| Component           | Technology                                                                              |
+| ------------------- | --------------------------------------------------------------------------------------- |
+| STT Engine          | faster-whisper via WhisperX; whisper.cpp (HIP) on ROCm; Breeze-ASR-25 or a Whisper size |
+| Speaker Diarization | pyannote-audio (optional, requires HF token)                                            |
+| Task Queue          | RQ + Redis                                                                              |
+| Frontend            | FastAPI + htmx + Alpine.js                                                              |
+| Storage             | SQLite + local filesystem                                                               |
+| Containerization    | Docker Compose (NVIDIA GPU / CPU / AMD ROCm)                                            |
 
 ## Project Structure
 

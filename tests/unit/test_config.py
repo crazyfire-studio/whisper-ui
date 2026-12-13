@@ -29,7 +29,7 @@ def test_default_settings(tmp_path, monkeypatch):
         upload_dir=tmp_path / "uploads",
         output_dir=tmp_path / "outputs",
     )
-    assert s.whisper_model == "large-v3"
+    assert s.whisper_model == "breeze-asr-25"
     assert s.compute_type == "int8_float16"
     assert s.device == "auto"
     assert s.language == "zh"

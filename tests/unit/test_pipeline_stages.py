@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import logging
+import re
 from itertools import pairwise
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from whisper_ui.core.exceptions import AlignmentError, DiarizationError, TranscriptionError
+from whisper_ui.core.languages import BREEZE_MODEL
 from whisper_ui.core.messages import (
     ALIGN_DONE,
     ALIGN_LOADING,
@@ -35,7 +38,7 @@ from whisper_ui.pipeline.diarize import (
     _compute_heartbeat_tau,
     _heartbeat_progress,
 )
-from whisper_ui.pipeline.transcribe import TranscribeStage
+from whisper_ui.pipeline.transcribe import _CT2_SOURCES, TranscribeStage
 
 
 class TestTranscribeStage:
@@ -52,6 +55,45 @@ class TestTranscribeStage:
         assert "transcription_result" in result
         assert "whisperx_audio" in result
 
+    def test_openai_sizes_reach_whisperx_by_name(self):
+        stage = TranscribeStage(model_name="base", compute_type="int8", device="cpu")
+        mock_whisperx = MagicMock()
+        mock_whisperx.load_model.return_value = MagicMock(transcribe=MagicMock(return_value={"segments": []}))
+
+        with patch.dict("sys.modules", {"whisperx": mock_whisperx}):
+            stage.execute({"audio_path": "/tmp/test.wav", "language": "zh"})
+
+        assert mock_whisperx.load_model.call_args.args[0] == "base"
+
+    def test_breeze_loads_its_pinned_ct2_snapshot(self):
+        repo, revision, subfolder = _CT2_SOURCES[BREEZE_MODEL]
+        stage = TranscribeStage(model_name=BREEZE_MODEL, compute_type="int8", device="cpu")
+        mock_whisperx = MagicMock()
+        mock_whisperx.load_model.return_value = MagicMock(transcribe=MagicMock(return_value={"segments": []}))
+        mock_hf = MagicMock()
+        mock_hf.snapshot_download.return_value = "/cache/snapshot"
+
+        with patch.dict("sys.modules", {"whisperx": mock_whisperx, "huggingface_hub": mock_hf}):
+            stage.execute({"audio_path": "/tmp/test.wav", "language": "zh"})
+
+        mock_hf.snapshot_download.assert_called_once_with(
+            repo_id=repo, revision=revision, allow_patterns=[f"{subfolder}/*"]
+        )
+        assert mock_whisperx.load_model.call_args.args[0] == str(Path("/cache/snapshot") / subfolder)
+        # A full commit hash, not a branch name that a later push could move.
+        assert re.fullmatch(r"[0-9a-f]{40}", revision)
+
+    def test_breeze_download_failure_fails_the_stage(self):
+        stage = TranscribeStage(model_name=BREEZE_MODEL, compute_type="int8", device="cpu")
+        mock_hf = MagicMock()
+        mock_hf.snapshot_download.side_effect = OSError("hub unreachable")
+
+        with (
+            patch.dict("sys.modules", {"whisperx": MagicMock(), "huggingface_hub": mock_hf}),
+            pytest.raises(TranscriptionError, match="hub unreachable"),
+        ):
+            stage.execute({"audio_path": "/tmp/test.wav", "language": "zh"})
+
     def test_auto_language_passes_none_to_whisperx(self):
         """language=auto must reach whisperx as None so it runs detection."""
         stage = TranscribeStage(model_name="base", compute_type="int8", device="cpu")
@@ -67,7 +109,7 @@ class TestTranscribeStage:
         assert mock_model.transcribe.call_args.kwargs["language"] is None
 
     def test_progress_callback_called(self):
-        stage = TranscribeStage(device="cpu")
+        stage = TranscribeStage(model_name="base", device="cpu")
         mock_whisperx = MagicMock()
         mock_whisperx.load_model.return_value = MagicMock(transcribe=MagicMock(return_value={"segments": []}))
         mock_whisperx.load_audio.return_value = "audio"
@@ -86,7 +128,7 @@ class TestTranscribeStage:
         """Modern whisperx (>=3.4) exposes progress_callback. Wire it through
         so the bar moves continuously instead of jumping from 10% to 100%.
         """
-        stage = TranscribeStage(device="cpu")
+        stage = TranscribeStage(model_name="base", device="cpu")
         captured: dict = {}
 
         def fake_transcribe(audio, *, batch_size, language, progress_callback=None):
@@ -129,7 +171,7 @@ class TestTranscribeStage:
         cleanly to the coarse 3-point progress instead of crashing the worker
         with TypeError: unexpected keyword argument.
         """
-        stage = TranscribeStage(device="cpu")
+        stage = TranscribeStage(model_name="base", device="cpu")
 
         def legacy_transcribe(audio, *, batch_size, language):
             return {"segments": []}
@@ -159,7 +201,7 @@ class TestTranscribeStage:
         in edge cases; the adapter must clamp instead of overflowing past
         the stage band end and confusing the orchestrator weight maths.
         """
-        stage = TranscribeStage(device="cpu")
+        stage = TranscribeStage(model_name="base", device="cpu")
 
         def fake_transcribe(audio, *, batch_size, language, progress_callback=None):
             progress_callback(-5.0)
@@ -185,14 +227,14 @@ class TestTranscribeStage:
         assert pytest.approx(0.95) == running[2]
 
     def test_cleanup_guard_no_model(self):
-        stage = TranscribeStage(device="cpu")
+        stage = TranscribeStage(model_name="base", device="cpu")
         assert stage._model is None
         with patch("whisper_ui.pipeline.transcribe.gc.collect") as mock_gc:
             stage.cleanup()
         mock_gc.assert_not_called()
 
     def test_cleanup_releases_model(self):
-        stage = TranscribeStage(device="cpu")
+        stage = TranscribeStage(model_name="base", device="cpu")
         stage._model = MagicMock()
         with (
             patch("whisper_ui.pipeline.transcribe.gc.collect") as mock_gc,
@@ -203,7 +245,7 @@ class TestTranscribeStage:
         mock_gc.assert_called_once()
 
     def test_import_error_raises_transcription_error(self):
-        stage = TranscribeStage(device="cpu")
+        stage = TranscribeStage(model_name="base", device="cpu")
         with (
             patch.dict("sys.modules", {"whisperx": None}),
             pytest.raises(TranscriptionError, match="not installed"),

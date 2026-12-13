@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import escape
 
 from whisper_ui.core.constants import MAX_BATCH_SIZE
-from whisper_ui.core.languages import DEFAULT_WHISPER_MODEL
+from whisper_ui.core.languages import DEFAULT_WHISPER_MODEL, model_for_language
 from whisper_ui.core.models import Job, JobStatus
 from whisper_ui.core.url_validation import (
     GoogleDriveURLError,
@@ -182,6 +182,7 @@ async def upload_submit(
             f"/upload?error={option_error.error_code}&value={quote(option_error.value)}",
             option_error.message,
         )
+    model_name = model_for_language(model_name, language)
 
     # Distinguish "no file selected" from "unsupported format"
     has_any_files = files and any(f.filename for f in files)
@@ -355,6 +356,7 @@ async def upload_url_submit(
             f"/upload?error={option_error.error_code}&value={quote(option_error.value)}",
             option_error.message,
         )
+    model_name = model_for_language(model_name, language)
 
     # Parse textarea: split by newlines, strip whitespace, filter empty lines
     raw_lines = url.replace("\r\n", "\n").split("\n")
