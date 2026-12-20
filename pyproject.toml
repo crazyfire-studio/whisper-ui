@@ -6,9 +6,9 @@ license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
   "pydantic>=2.14.4,<3",
-  "pydantic-settings>=2.16.3,<3",
-  "redis>=8.2.0,<9",
-  "rq>=3.0.1,<4",
+  "pydantic-settings>=2.16.4,<3",
+  "redis>=8.2.1,<9",
+  "rq>=3.1.0,<4",
 ]
 
 [project.optional-dependencies]
@@ -20,7 +20,7 @@ frontend = [
   # not a transitive dependency of fastapi[standard], so list it here.
   "itsdangerous>=2.0,<3",
   # /metrics endpoint (Prometheus exposition).
-  "prometheus-client>=0.26.0,<1",
+  "prometheus-client>=0.27.0,<1",
   # Submit-time playlist flat-extraction (web/playlist.py): metadata only,
   # media downloads stay in the worker.
   "whisper-ui[ytdlp]",
@@ -70,7 +70,7 @@ dev = [
   # assertions can see which *service* an env key reaches, which a regex over
   # the file text cannot. Already present transitively; declared here because
   # a test must not rest on another package's dependency surviving.
-  "pyyaml>=6.0.4,<7",
+  "pyyaml>=6.0.5,<7",
   # In-process Redis stand-in for the end-to-end integration test. Avoids
   # spinning up a real Redis or a Docker testcontainer in CI. The ``lua``
   # extra pulls in ``lupa`` so the RedisProgressReporter's EVAL-based
