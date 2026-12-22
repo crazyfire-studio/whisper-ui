@@ -114,14 +114,19 @@ def test_the_copy_shortcut_takes_the_line_the_reader_is_at(viewer_page: Page, ca
     assert viewer_page.evaluate(_COPIED_AFTER, {"calls": calls, "store": {"follow": follow}}) == copied
 
 
-def test_the_timeline_without_media_moves_the_reader_to_the_line_it_shows(viewer_page: Page) -> None:
-    line = viewer_page.evaluate("""
-    () => {
+@pytest.mark.parametrize(("hidden", "expected"), [(None, 2), (2, 1)])
+def test_the_timeline_without_media_moves_the_reader_to_the_line_it_shows(viewer_page: Page, hidden, expected) -> None:
+    line = viewer_page.evaluate(
+        """
+    hidden => {
+      if (hidden !== null) document.querySelector(`[data-seg-idx="${hidden}"]`).style.display = 'none';
       document.getElementById('media-player').remove();
       let line = null;
       window.addEventListener('transcript-line', event => { line = event.detail; });
       viewerPlayer(6).seek(2.5);
       return line;
     }
-    """)
-    assert line == 2
+    """,
+        hidden,
+    )
+    assert line == expected

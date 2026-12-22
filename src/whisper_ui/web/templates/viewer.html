@@ -252,7 +252,10 @@ window.viewerPlayer = function(duration) {
       // No media: bring the segment at that time into view instead.
       var target = null;
       var segments = document.querySelectorAll('.segment[data-start]');
-      for (var i = 0; i < segments.length && parseFloat(segments[i].dataset.start) <= this.t; i++) target = segments[i];
+      for (var i = 0; i < segments.length && parseFloat(segments[i].dataset.start) <= this.t; i++) {
+        // The lines of a hidden speaker cannot be scrolled to.
+        if (segments[i].offsetParent !== null) target = segments[i];
+      }
       if (!target) return;
       target.scrollIntoView({ block: 'center' });
       // The transcript is a separate component.
