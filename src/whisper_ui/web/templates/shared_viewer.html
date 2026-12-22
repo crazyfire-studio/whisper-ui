@@ -12,61 +12,6 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
   <script src="{{ url_for('static', path='transcript.js') }}"></script>
-  <script nonce="{{ csp_nonce }}">
-  window.sharedViewerData = function(searchTexts, liveSearch) {
-    return Object.assign(window.transcriptSearch(searchTexts, liveSearch), {
-      currentSegIdx: -1,
-      _segments: [],
-      _lastScrollTime: 0,
-      initPlayer() {
-        var player = document.getElementById('media-player');
-        if (!player) return;
-        var segs = Array.from(document.querySelectorAll('.segment[data-start]'));
-        this._segments = segs.map(function(el) {
-          return { start: parseFloat(el.dataset.start), end: parseFloat(el.dataset.end) };
-        });
-        var self = this;
-        player.addEventListener('timeupdate', function() { self._onTimeUpdate(player.currentTime); });
-      },
-      _onTimeUpdate(t) {
-        var segs = this._segments;
-        var idx = -1;
-        var lo = 0, hi = segs.length - 1;
-        while (lo <= hi) {
-          var mid = (lo + hi) >> 1;
-          if (segs[mid].start <= t) { idx = mid; lo = mid + 1; }
-          else { hi = mid - 1; }
-        }
-        if (idx >= 0 && t > segs[idx].end) idx = -1;
-        if (idx === this.currentSegIdx) return;
-        this.currentSegIdx = idx;
-        if (idx < 0) return;
-        var now = Date.now();
-        if (now - this._lastScrollTime < 1000) return;
-        this._lastScrollTime = now;
-        var el = document.querySelector('[data-seg-idx="' + idx + '"]');
-        if (el && el.offsetParent !== null) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      },
-      seekTo(time) {
-        var player = document.getElementById('media-player');
-        if (!player) return;
-        player.currentTime = time;
-        player.play();
-      },
-      togglePlayPause() {
-        var player = document.getElementById('media-player');
-        if (!player) return;
-        if (player.paused) player.play(); else player.pause();
-      },
-      seekDelta(delta) {
-        var player = document.getElementById('media-player');
-        if (!player) return;
-        player.currentTime = Math.max(0, player.currentTime + delta);
-      }
-    });
-  };
-
-  </script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"
           integrity="sha384-X9kJyAubVxnP0hcA+AMMs21U445qsnqhnUF8EBlEpP3a42Kh/JwWjlv2ZcvGfphb"
           crossorigin="anonymous"></script>
@@ -105,7 +50,7 @@
     {% if result.segments %}
     {{ speaker_mark_defs() }}
     <div class="{{ 'has-player' if media_available else '' }}"
-         x-data='sharedViewerData({{ labels.VIEWER_SEARCH_TEXTS|tojson }}, {{ "false" if search_on_enter else "true" }})'
+         x-data='Object.assign(transcriptSearch({{ labels.VIEWER_SEARCH_TEXTS|tojson }}, {{ "false" if search_on_enter else "true" }}), transcriptPlayback(() => true))'
          x-init="initPlayer()"
          @keydown.window="
            const tag = document.activeElement.tagName;

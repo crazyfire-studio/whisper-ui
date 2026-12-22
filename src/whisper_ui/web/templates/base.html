@@ -48,8 +48,6 @@
   </script>
   <script nonce="{{ csp_nonce }}">
   document.addEventListener('alpine:init', () => {
-    Alpine.store('nav', { activePage: '{{ active_page }}' });
-
     // Batch-group expand/collapse state, keyed by group_key. Held here (not
     // in the DOM) so it is the single source of truth: an idiomorph poll or a
     // filter swap never resets what the user expanded. isOpen falls back to the server-provided default only until
@@ -156,13 +154,6 @@
         loader.style.opacity = '0';
         setTimeout(() => { loader.style.width = '0'; }, 300);
       }, 200);
-    });
-
-    // Listen for HX-Trigger showToast events
-    document.body.addEventListener('showToast', function(evt) {
-      if (evt.detail && Alpine.store('toasts')) {
-        Alpine.store('toasts').add(evt.detail);
-      }
     });
 
     // htmx error handling — show toast on network errors. Quiet polls are
