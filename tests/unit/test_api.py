@@ -124,25 +124,37 @@ class TestApiKeysPage:
         assert _get_missing_job(anon_client, raw_key).status_code == 404
 
 
+class TestApiAuthentication:
+    @pytest.mark.parametrize(
+        "authorization", [None, "Basic abc", "Bearer invalid", f"Bearer {API_KEY_PREFIX}{'0' * 64}"]
+    )
+    def test_a_request_without_a_valid_key_is_refused_before_its_body_is_read(self, anon_client, authorization):
+        read = []
+
+        def body():
+            read.append(True)
+            yield b"--b\r\n"
+
+        headers = {"Content-Type": "multipart/form-data; boundary=b"}
+        if authorization:
+            headers["Authorization"] = authorization
+        resp = anon_client.post("/api/v1/transcribe", content=body(), headers=headers)
+
+        assert resp.status_code == 401
+        assert resp.headers["WWW-Authenticate"] == "Bearer"
+        assert not read
+
+    def test_a_session_cookie_does_not_replace_the_key(self, client):
+        assert client.get(f"/api/v1/jobs/{'0' * 32}").status_code == 401
+
+    def test_the_key_of_a_deactivated_user_is_refused(self, anon_client, db, test_user):
+        raw_key = _create_api_key(db, test_user.id)
+        users_repo.set_active(db.conn, test_user.id, False)
+
+        assert _get_missing_job(anon_client, raw_key).status_code == 401
+
+
 class TestApiTranscribe:
-    def test_transcribe_requires_auth(self, anon_client):
-        resp = anon_client.post("/api/v1/transcribe")
-        assert resp.status_code == 401
-
-    def test_transcribe_invalid_key(self, anon_client):
-        resp = anon_client.post(
-            "/api/v1/transcribe",
-            headers={"Authorization": "Bearer invalid_key"},
-        )
-        assert resp.status_code == 401
-
-    def test_transcribe_bad_format_key(self, anon_client):
-        resp = anon_client.post(
-            "/api/v1/transcribe",
-            headers={"Authorization": "Bearer notavalidprefix_abc"},
-        )
-        assert resp.status_code == 401
-
     @staticmethod
     def _transcribe(client, raw_key, filename="test.wav", content=b"\x00" * 1024):
         return client.post(

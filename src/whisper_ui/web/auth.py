@@ -1,6 +1,6 @@
 """Session-cookie authentication, authorization, CSRF and bootstrap latch.
 
-This module wires together five pieces of behaviour that are inseparable
+This module wires together six pieces of behaviour that are inseparable
 in practice:
 
 * **Session resolution** — read ``request.session["uid"]`` / ``["sv"]`` set
@@ -21,7 +21,9 @@ in practice:
   ``/health``, ``/metrics``, ``/favicon.ico`` and anything under ``/static/``
   or ``/shared/`` skip the auth gate so the login form, health check,
   Prometheus scrape, assets and share links are reachable while signed out.
-  ``/api/v1/`` skips it too: its routes check an API key themselves.
+* **API keys** — ``/api/v1/`` takes a Bearer key instead of the session cookie,
+  so it needs no CSRF check. The key is checked here, before the request body
+  is read.
 
 Dependencies (:data:`CurrentUserDep`, :data:`AdminUserDep`) read what the
 middleware put on ``request.state``; they do not re-query the DB.
@@ -35,11 +37,12 @@ from typing import TYPE_CHECKING, Annotated
 from urllib.parse import quote, urlparse
 
 from fastapi import Depends, HTTPException, Request, status
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from whisper_ui.core.logging_setup import reset_user_id, set_user_id
 from whisper_ui.storage import users_repo
+from whisper_ui.web import api_auth
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -57,7 +60,10 @@ PUBLIC_PATHS = frozenset({"/login", "/register", "/logout", "/health", "/metrics
 
 # Path prefixes that never require authentication. ``/static/`` covers
 # CSS, vendored JS, and any future static assets.
-PUBLIC_PREFIXES = ("/static/", "/shared/", "/api/v1/")
+PUBLIC_PREFIXES = ("/static/", "/shared/")
+
+# Everything below this prefix authenticates with an API key.
+API_PREFIX = "/api/v1/"
 
 # HTTP methods that require CSRF protection. GET / HEAD / OPTIONS are
 # considered safe; the route handlers must not perform mutating actions
@@ -169,6 +175,22 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         db = request.app.state.db
 
+        if path.startswith(API_PREFIX):
+            try:
+                owner = api_auth.authenticate(db.conn, request.headers.get("authorization"))
+            except api_auth.InvalidApiKeyError as exc:
+                return JSONResponse(
+                    {"detail": str(exc)},
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            request.state.user = CurrentUser(id=owner.id, username=owner.username, is_admin=owner.is_admin)
+            owner_token = set_user_id(owner.username)
+            try:
+                return await call_next(request)
+            finally:
+                reset_user_id(owner_token)
+
         # Bootstrap latch: until the first admin exists, hijack every
         # non-public path and force it to /register?bootstrap=1. The
         # one-shot latch on app.state avoids hitting the DB on every
@@ -188,9 +210,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         # CSRF check on mutating verbs runs before authentication so a
         # missing-Origin POST is rejected even if an attacker somehow has
-        # a valid session cookie cached. API endpoints under /api/ use
-        # Bearer token auth and are not vulnerable to CSRF.
-        if request.method in MUTATING_METHODS and not path.startswith("/api/") and not _check_csrf(request):
+        # a valid session cookie cached.
+        if request.method in MUTATING_METHODS and not _check_csrf(request):
             logger.warning(
                 "CSRF check failed for %s %s (origin=%r referer=%r host=%r)",
                 request.method,
