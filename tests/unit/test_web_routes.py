@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import RedisError
 
 from tests.conftest import authed_test_client, flash_messages
 from tests.helpers.store import list_jobs, save_upload
@@ -229,7 +230,7 @@ class TestDashboardRoutes:
             db.update_job(job)
             return {}
 
-        with patch("whisper_ui.web.routes.dashboard.asyncio.to_thread", _to_thread):
+        with patch("whisper_ui.web.progress_stages.asyncio.to_thread", _to_thread):
             html = client.get(path).text
 
         assert db.get_job(job.id).status == JobStatus.COMPLETED
@@ -263,7 +264,7 @@ class TestDashboardRoutes:
         db.insert_job(job)
         # A message the old string matching would have read as the download stage.
         progress = {job.id: {"progress": "0.3", "message": "正在下載音訊..."}}
-        with patch("whisper_ui.web.routes.dashboard.RedisProgressReporter.get_progress_batch", return_value=progress):
+        with patch("whisper_ui.worker.progress.RedisProgressReporter.get_progress_batch", return_value=progress):
             html = client.get("/dashboard/active").text
 
         labels = re.search(r'<div class="track-labels".*?</div>', html, re.S).group(0)
@@ -277,7 +278,7 @@ class TestDashboardRoutes:
         db.insert_job(downloading)
         db.insert_job(transcribing)
         progress = {downloading.id: {"progress": "0.1"}, transcribing.id: {"progress": "0.5"}}
-        with patch("whisper_ui.web.routes.dashboard.RedisProgressReporter.get_progress_batch", return_value=progress):
+        with patch("whisper_ui.worker.progress.RedisProgressReporter.get_progress_batch", return_value=progress):
             html = client.get("/dashboard/active").text
 
         io_lane = html.index(ui_labels.HOME_LANE_IO)
@@ -613,6 +614,21 @@ class TestJobsRoutes:
             assert client.get(path.format(id=job.id)).status_code == 200
 
         assert on_event_loop == [False]
+
+    @pytest.mark.parametrize(
+        ("path", "shown"),
+        [
+            ("/jobs", "<span>42%</span>"),
+            ("/dashboard/active", 'class="is-current">轉錄'),
+            ("/viewer/{id}/progress", '<strong class="font-medium tabular-nums">轉錄'),
+        ],
+    )
+    def test_a_running_job_keeps_its_progress_while_redis_cannot_be_read(self, app, client, db, path, shown):
+        job = Job(filename="running.mp3", status=JobStatus.PROCESSING, progress=0.42, progress_message="轉錄中")
+        db.insert_job(job)
+        app.state.redis.pipeline.side_effect = RedisError("down")
+
+        assert shown in client.get(path.format(id=job.id)).text
 
     @pytest.mark.parametrize(
         ("status", "query", "polls"),
@@ -1486,7 +1502,7 @@ class TestViewerRoutes:
         job = Job(filename="running.m4a", status=JobStatus.PROCESSING)
         db.insert_job(job)
         progress = {job.id: {"progress": "0.5"}}
-        with patch("whisper_ui.web.routes.viewer.RedisProgressReporter.get_progress_batch", return_value=progress):
+        with patch("whisper_ui.worker.progress.RedisProgressReporter.get_progress_batch", return_value=progress):
             resp = client.get(f"/viewer/{job.id}")
 
         assert resp.status_code == 200

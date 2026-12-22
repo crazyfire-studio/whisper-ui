@@ -1,4 +1,4 @@
-"""Map a job's overall progress to the stages shown on its progress track.
+"""Read jobs' progress and map it to the stages shown on a progress track.
 
 The worker reports one overall progress value laid out by the stage bands in
 ``pipeline/progress_bands.py``. Reading the same bands with the same pipeline
@@ -8,14 +8,18 @@ the localized progress message to guess the stage.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from whisper_ui.pipeline.progress_bands import build_stage_weights
 from whisper_ui.ui import labels
+from whisper_ui.worker.progress import RedisProgressReporter
 from whisper_ui.worker.runtime import is_llm_active
 
 if TYPE_CHECKING:
+    from redis import Redis
+
     from whisper_ui.core.config import Settings
     from whisper_ui.core.models import Job
 
@@ -38,6 +42,21 @@ class TrackStage:
     state: StageState
     # How much of this stage is done; only meaningful while it is current.
     fraction: float = 0.0
+
+
+async def read_progress(redis: Redis, jobs: list[Job]) -> dict[str, dict[str, str]]:
+    """Return the ``progress`` and ``message`` last reported for each job, by id.
+
+    The Redis read runs off the event loop. A job without an entry there, as
+    when Redis cannot be read, gets the values the worker saved on its row. One
+    that has reported nothing yet is absent.
+    """
+    saved = {
+        job.id: {"progress": str(job.progress), "message": job.progress_message}
+        for job in jobs
+        if job.progress or job.progress_message
+    }
+    return saved | await asyncio.to_thread(RedisProgressReporter.get_progress_batch, redis, [job.id for job in jobs])
 
 
 def _display_stage(pipeline_stage: str, *, has_diarization: bool) -> str:

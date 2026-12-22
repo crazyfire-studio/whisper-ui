@@ -23,10 +23,9 @@ from whisper_ui.web.deps import (
     templates,
 )
 from whisper_ui.web.flash import set_flash
-from whisper_ui.web.progress_stages import progress_track
+from whisper_ui.web.progress_stages import progress_track, read_progress
 from whisper_ui.web.timeline import OTHER_SPEAKER_CLASS, speaker_shares, timeline_turns
 from whisper_ui.web.validation import validate_hex_id
-from whisper_ui.worker.progress import RedisProgressReporter
 
 _MEDIA_MIME_TYPES: dict[str, str] = {
     ".mp4": "video/mp4",
@@ -80,7 +79,7 @@ async def viewer_redirect():
 
 async def _progress_context(job, redis, settings) -> dict:
     """What ``_viewer_progress.html`` needs for an unfinished or failed job."""
-    progress_data = await asyncio.to_thread(RedisProgressReporter.get_progress_batch, redis, [job.id])
+    progress_data = await read_progress(redis, [job])
     reported = progress_data.get(job.id, {}).get("progress")
     progress = float(reported) if reported is not None else None
     return {"job": job, "progress": progress or 0.0, "track": progress_track(job, progress, settings)}

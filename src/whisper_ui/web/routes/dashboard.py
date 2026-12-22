@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime, time, timedelta
 
 from fastapi import APIRouter, Request
@@ -11,8 +10,7 @@ from whisper_ui.core.models import JobStatus
 from whisper_ui.web.auth import owner_filter
 from whisper_ui.web.composer import composer_context
 from whisper_ui.web.deps import CurrentUserDep, DbDep, RedisDep, SettingsDep, templates
-from whisper_ui.web.progress_stages import progress_track
-from whisper_ui.worker.progress import RedisProgressReporter
+from whisper_ui.web.progress_stages import progress_track, read_progress
 
 router = APIRouter()
 
@@ -42,9 +40,7 @@ async def _active_context(db, redis, settings, owner_id: int | None) -> dict:
     queued = db.list_jobs_filtered(
         status=JobStatus.QUEUED.value, limit=_QUEUED_SHOWN, owner_id=owner_id, oldest_first=True
     )
-    progress_data = await asyncio.to_thread(
-        RedisProgressReporter.get_progress_batch, redis, [job.id for job in processing]
-    )
+    progress_data = await read_progress(redis, processing)
     lanes: dict[str, list] = {"transcribe": [], "io": []}
     tracks = {}
     for job in processing:
