@@ -28,6 +28,7 @@ from whisper_ui.web.deps import (
     make_content_disposition,
     templates,
 )
+from whisper_ui.web.progress_stages import read_progress
 from whisper_ui.web.validation import (
     clamp_num_speakers,
     mark_enqueue_failed,
@@ -36,7 +37,6 @@ from whisper_ui.web.validation import (
     validate_upload_options,
 )
 from whisper_ui.worker.pipeline_dispatcher import enqueue_pipeline
-from whisper_ui.worker.progress import RedisProgressReporter
 
 if TYPE_CHECKING:
     from whisper_ui.storage.database import JobDatabase
@@ -53,11 +53,6 @@ def _group_jobs_by_batch(jobs: list[Job]) -> list[tuple[str, list[Job]]]:
         else:
             groups[f"_single:{job.id}"] = [job]
     return list(groups.items())
-
-
-async def _get_progress_data(redis, jobs: list[Job]) -> dict[str, dict[str, str]]:
-    active_ids = [job.id for job in jobs if job.status in (JobStatus.QUEUED, JobStatus.PROCESSING)]
-    return await asyncio.to_thread(RedisProgressReporter.get_progress_batch, redis, active_ids)
 
 
 def _build_media_available_map(filestore, jobs: list[Job]) -> dict[str, bool]:
@@ -92,7 +87,9 @@ async def build_list_context(db: JobDatabase, redis, filestore, status: str, pag
     groups = _group_jobs_by_batch(jobs)
     batch_ids = {key for key, _ in groups if not key.startswith("_single:")}
     batch_info = db.get_batch_stats(batch_ids, owner_id=owner_id)
-    progress_data = await _get_progress_data(redis, jobs)
+    progress_data = await read_progress(
+        redis, [job for job in jobs if job.status in (JobStatus.QUEUED, JobStatus.PROCESSING)]
+    )
     media_available_map = _build_media_available_map(filestore, jobs)
 
     return {

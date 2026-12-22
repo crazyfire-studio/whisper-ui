@@ -23,10 +23,10 @@ from whisper_ui.pipeline.preprocess import SUPPORTED_EXTENSIONS
 from whisper_ui.web.api_auth import CurrentUser, get_api_user
 from whisper_ui.web.auth import owner_filter
 from whisper_ui.web.deps import DbDep, FileStoreDep, RedisDep, SettingsDep  # noqa: TC001
+from whisper_ui.web.progress_stages import read_progress
 from whisper_ui.web.routes.upload import save_upload
 from whisper_ui.web.validation import clamp_num_speakers, mark_enqueue_failed, validate_upload_options
 from whisper_ui.worker.pipeline_dispatcher import enqueue_pipeline
-from whisper_ui.worker.progress import RedisProgressReporter
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +133,7 @@ async def api_get_job(
     }
 
     if job.status in (JobStatus.QUEUED, JobStatus.PROCESSING):
-        progress_data = await asyncio.to_thread(RedisProgressReporter.get_progress_batch, redis, [job.id])
+        progress_data = await read_progress(redis, [job])
         reported = progress_data.get(job.id, {})
         response["progress"] = float(reported.get("progress", 0))
         response["progress_message"] = reported.get("message", "")
