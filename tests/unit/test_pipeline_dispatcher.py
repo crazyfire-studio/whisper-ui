@@ -1301,6 +1301,16 @@ def _assert_only_the_retry_is_live(redis, job, runtime):
     assert PipelineContextStore(redis, job.id).load()["input_path"] == job.filepath
 
 
+@pytest.mark.parametrize("generation", [1, 3])
+def test_an_attempt_whose_counter_expired_can_end_only_once(generation):
+    from whisper_ui.worker.pipeline_dispatcher import _claim_attempt, _current_generation
+
+    redis = fakeredis.FakeRedis()
+
+    assert [_claim_attempt(redis, "job", generation) for _ in range(2)] == [True, False]
+    assert _current_generation(redis, "job") == generation + 1
+
+
 def _record_stop_commands(monkeypatch) -> list[str]:
     """RQ reports a stage as started while its failure callback runs, so a stop
     command to it would kill the callback before it writes FAILED."""

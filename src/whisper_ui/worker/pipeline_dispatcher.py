@@ -120,14 +120,14 @@ def _bump_generation(redis: Redis, parent_job_id: str) -> int:
 
 
 # Advance the generation counter, but only while it still names the attempt in
-# ARGV[1]. ARGV[2] is the TTL. A missing counter (expired) can be claimed.
+# ARGV[1]. ARGV[2] is the TTL. A missing counter (expired) can be claimed, once:
+# it is written from ARGV[1], because INCR would start again at 1.
 _CLAIM_ATTEMPT_LUA = """
 local current = tonumber(redis.call('GET', KEYS[1]))
 if current and current ~= tonumber(ARGV[1]) then
   return 0
 end
-redis.call('INCR', KEYS[1])
-redis.call('EXPIRE', KEYS[1], ARGV[2])
+redis.call('SET', KEYS[1], string.format('%d', ARGV[1] + 1), 'EX', ARGV[2])
 return 1
 """
 
