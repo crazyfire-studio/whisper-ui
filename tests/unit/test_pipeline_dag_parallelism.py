@@ -32,6 +32,7 @@ from whisper_ui.core.constants import (
 from whisper_ui.core.models import Job, JobStatus
 from whisper_ui.worker import pipeline_dispatcher
 from whisper_ui.worker.context_store import PipelineContextStore
+from whisper_ui.worker.pipeline_callbacks import cancel_remaining_subjobs
 from whisper_ui.worker.pipeline_dispatcher import enqueue_pipeline
 
 
@@ -521,3 +522,22 @@ def test_every_sub_job_expires_from_the_failed_registry_within_a_week(fake_redis
     assert sub_ids
     assert {RQJob.fetch(sub_id, connection=fake_redis).failure_ttl for sub_id in sub_ids} == {RQ_FAILURE_TTL_SECONDS}
     assert RQ_FAILURE_TTL_SECONDS == 7 * 24 * 3600
+
+
+def test_a_cancelled_sub_job_expires_like_a_failed_one(fake_redis, fake_settings, tmp_path):
+    from rq.registry import CanceledJobRegistry
+
+    from whisper_ui.core.constants import RQ_FAILURE_TTL_SECONDS
+
+    job = Job(id="job-cancel-ttl", filename="m.mp3", filepath=str(tmp_path / "m.mp3"), status=JobStatus.QUEUED)
+    enqueue_pipeline(job, redis=fake_redis, settings=fake_settings, filestore=MagicMock())
+    gen = pipeline_dispatcher._current_generation(fake_redis, job.id)
+    sub_ids = pipeline_dispatcher._load_subjob_ids(fake_redis, job.id, gen)
+
+    cancel_remaining_subjobs(fake_redis, sub_ids)
+
+    subs = [RQJob.fetch(sub_id, connection=fake_redis) for sub_id in sub_ids]
+    assert subs
+    assert all(sub.is_canceled for sub in subs)
+    assert all(0 < fake_redis.ttl(sub.key) <= RQ_FAILURE_TTL_SECONDS for sub in subs)
+    assert not any(sub in CanceledJobRegistry(sub.origin, connection=fake_redis) for sub in subs)

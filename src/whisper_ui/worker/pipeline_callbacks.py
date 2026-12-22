@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from rq.command import send_stop_job_command
 from rq.timeouts import BaseTimeoutException
 
-from whisper_ui.core.constants import ERROR_DISPLAY_LENGTH, ERROR_MAX_LENGTH
+from whisper_ui.core.constants import ERROR_DISPLAY_LENGTH, ERROR_MAX_LENGTH, RQ_FAILURE_TTL_SECONDS
 from whisper_ui.core.exceptions import (
     AlignmentError,
     DiarizationError,
@@ -174,6 +174,7 @@ def cancel_remaining_subjobs(
     """
     from rq.job import Job as RQJob
     from rq.job import JobStatus as RQJobStatus
+    from rq.registry import CanceledJobRegistry
 
     for sub_id in sibling_ids:
         if sub_id == exclude:
@@ -195,6 +196,9 @@ def cancel_remaining_subjobs(
                 logger.debug("send_stop_job_command for %s failed", sub_id, exc_info=True)
         try:
             sub.cancel()
+            # RQ keeps a cancelled job, and its registry entry, forever.
+            sub.cleanup(RQ_FAILURE_TTL_SECONDS)
+            CanceledJobRegistry(sub.origin, connection=redis).remove(sub)
         except Exception:
             logger.warning("failed to cancel sub-job %s", sub_id, exc_info=True)
 
