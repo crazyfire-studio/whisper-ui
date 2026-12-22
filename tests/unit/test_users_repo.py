@@ -291,3 +291,17 @@ def test_insert_bootstrap_admin_admits_one_of_two_racing_connections(settings):
     finally:
         for database in databases:
             database.close()
+
+
+def test_a_duplicate_username_does_not_keep_the_write_lock(db, settings):
+    users_repo.create_user(db.conn, "alice", "password123")
+    with pytest.raises(sqlite3.IntegrityError):
+        users_repo.create_user(db.conn, "ALICE", "password123")
+
+    # The worker is another process: it writes on a connection of its own.
+    other = sqlite3.connect(str(settings.database_path), timeout=0)
+    try:
+        other.execute("UPDATE users SET is_admin = 1")
+        other.commit()
+    finally:
+        other.close()
