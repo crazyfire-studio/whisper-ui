@@ -185,14 +185,11 @@ def adjust_subjob_timeouts(
 ) -> None:
     """Resize the death-penalty of not-yet-started, duration-scaled sub-jobs.
 
-    URL jobs are enqueued before their media is downloaded, so
-    :func:`enqueue_pipeline` sizes every sub-job's ``job_timeout`` from a
-    ``None`` duration and they all fall back to ``job_timeout_default``. Once
-    preprocess has probed the real duration, this re-applies
-    :func:`calculate_job_timeout` to the still-deferred GPU stages
-    (transcribe/align, diarize), giving a URL job the same duration-scaled
-    death-penalty a file upload already gets at enqueue time. No-op when the
-    duration is unknown, so a failed probe simply keeps the default.
+    A new job's duration is unknown when it is enqueued, so its sub-jobs start
+    with ``job_timeout_default``. Once preprocess has probed the duration, this
+    re-applies :func:`calculate_job_timeout` to the still-deferred GPU stages
+    (transcribe/align, diarize). No-op when the duration is unknown, so a
+    failed probe simply keeps the default.
 
     Safe against the retry race: those stages ``depends_on`` preprocess, so
     while this runs inside the preprocess task they are still DEFERRED and
