@@ -246,10 +246,9 @@ ejs_coupling = "pinned"
 
 # YT_DLP_MARKERS_VERIFIED_AGAINST uses yt-dlp's own spelling
 # (yt_dlp.version.__version__, zero-padded), but this key is compared against
-# importlib.metadata.version("yt-dlp"), which drops leading zeros: 2026.08.19 is
-# measured as "2026.8.19". For 2026.11.23 the two spellings match; for a month or
-# day below 10, drop the zero here or the check fails.
-markers_verified_against = "2026.11.23"
+# importlib.metadata.version("yt-dlp"), which has a leading zero in some releases
+# and not in others: 2026.08.19 is measured as "2026.8.19", 2026.12.06 as is.
+markers_verified_against = "2026.12.06"
 
 # No PO Token provider is configured and no code reads one.
 po_token_hook = "absent"
