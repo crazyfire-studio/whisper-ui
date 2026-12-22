@@ -119,6 +119,32 @@ def _bump_generation(redis: Redis, parent_job_id: str) -> int:
     return int(new_gen)
 
 
+# Advance the generation counter, but only while it still names the attempt in
+# ARGV[1]. ARGV[2] is the TTL. A missing counter (expired) can be claimed.
+_CLAIM_ATTEMPT_LUA = """
+local current = tonumber(redis.call('GET', KEYS[1]))
+if current and current ~= tonumber(ARGV[1]) then
+  return 0
+end
+redis.call('INCR', KEYS[1])
+redis.call('EXPIRE', KEYS[1], ARGV[2])
+return 1
+"""
+
+
+def _claim_attempt(redis: Redis, parent_job_id: str, generation: int) -> bool:
+    """End attempt ``generation``; return False when it had already ended.
+
+    Two failing stages, or a failing stage and an enqueue error, can both
+    decide to fail the job. Only the one that gets True may delete the shared
+    state and write FAILED: once FAILED is written the user can retry, and the
+    other would hit the new attempt. Moving the counter also makes the gated
+    writes of a stage that is still running fail.
+    """
+    claimed = redis.eval(_CLAIM_ATTEMPT_LUA, 1, _generation_key(parent_job_id), generation, PIPELINE_STATE_TTL_SECONDS)
+    return int(claimed) == 1
+
+
 def _current_generation(redis: Redis, parent_job_id: str) -> int | None:
     """Return the generation counter for ``parent_job_id``, or None when
     no attempt has ever been enqueued (or the counter has expired).
@@ -684,6 +710,8 @@ def finalize_failure(rq_job, connection, _exc_type, exc_value, _traceback) -> No
             )
             return
 
+        # Stays True when Redis fails below: the job must not be left in progress.
+        claimed = True
         try:
             if meta_generation is not None:
                 cancel_remaining_subjobs(
@@ -691,16 +719,20 @@ def finalize_failure(rq_job, connection, _exc_type, exc_value, _traceback) -> No
                     _load_subjob_ids(runtime.redis, parent_job_id, meta_generation),
                     exclude=rq_job.id,
                 )
-            # Before the bump: this write is gated on the attempt's generation.
+            # Before the claim: this write is gated on the attempt's generation.
             reporter.fail(error_msg)
-            # Bump the generation so a zombie sibling that survives the
-            # best-effort cancel above (a SimpleWorker stage cannot be stopped
-            # mid-run) has its gated writes rejected instead of resurrecting
-            # the context/progress keys as orphans.
-            _bump_generation(runtime.redis, parent_job_id)
+            # A SimpleWorker stage cannot be stopped mid-run, so a sibling can
+            # survive the cancel above; the claim also fences off its writes.
+            if meta_generation is None:
+                _bump_generation(runtime.redis, parent_job_id)
+            else:
+                claimed = _claim_attempt(runtime.redis, parent_job_id, meta_generation)
         finally:
-            _discard_attempt_state(runtime, parent_job_id, context, ctx_store, meta_generation)
-            mark_failed(job, runtime.db, error_msg)
+            if claimed:
+                _discard_attempt_state(runtime, parent_job_id, context, ctx_store, meta_generation)
+                mark_failed(job, runtime.db, error_msg)
+            else:
+                logger.info("Attempt %s of job %s had already ended", meta_generation, parent_job_id)
 
 
 def is_pipeline_dead(redis: Redis, parent_job_id: str) -> bool:

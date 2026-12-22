@@ -1290,6 +1290,51 @@ def test_partial_enqueue_stops_the_sub_jobs_already_queued(monkeypatch, tmp_path
     assert pd._current_generation(redis, job.id) > queued[0].meta["generation"]
 
 
+def _assert_only_the_retry_is_live(redis, job, runtime):
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    assert runtime.db.update_job.call_count == 1, "the late failure must not write the job again"
+    retried = _load_subjobs(redis, job.id)
+    assert retried, "the retry's sub-jobs must belong to the current generation"
+    assert {sub.meta["generation"] for sub in retried} == {pd._current_generation(redis, job.id)}
+    assert not any(sub.is_canceled for sub in retried)
+    assert PipelineContextStore(redis, job.id).load()["input_path"] == job.filepath
+
+
+def test_two_stages_failing_together_leave_a_retry_alone(monkeypatch, tmp_path):
+    """The second callback is already past its stale check when the first one
+    finishes and the user retries."""
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    redis = fakeredis.FakeRedis()
+    settings, filestore = _build_settings(ollama=""), _build_filestore(tmp_path)
+    job = Job(
+        id="job-two-failures",
+        filename="m.mp3",
+        filepath=str(tmp_path / "m.mp3"),
+        status=JobStatus.PROCESSING,
+        enable_diarization=True,
+    )
+    enqueue_pipeline(job, redis=redis, settings=settings, filestore=filestore)
+    stages = _by_stage(_load_subjobs(redis, job.id))
+
+    runtime, builder = _build_completion_runtime(redis, job, tmp_path)
+    _retry_as_soon_as_failed(runtime, job, redis, settings, filestore)
+    monkeypatch.setattr(pd, "build_worker_runtime", builder)
+
+    real_load = PipelineContextStore.load
+
+    def _load(self):
+        monkeypatch.setattr(PipelineContextStore, "load", real_load)
+        pd.finalize_failure(stages["run_transcribe_align"], redis, RuntimeError, RuntimeError("first"), None)
+        return real_load(self)
+
+    monkeypatch.setattr(PipelineContextStore, "load", _load)
+    pd.finalize_failure(stages["run_diarize"], redis, RuntimeError, RuntimeError("second"), None)
+
+    _assert_only_the_retry_is_live(redis, job, runtime)
+
+
 def test_stale_finalize_success_short_circuits_after_retry(monkeypatch, tmp_path):
     """Symmetric regression for R2-1: a stale attempt-1 success callback
     must not flip attempt 2's Job row to COMPLETED or persist a stale
