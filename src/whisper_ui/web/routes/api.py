@@ -3,9 +3,9 @@
 Endpoints:
     POST /api/v1/transcribe     Upload a file and start transcription
     GET  /api/v1/jobs/{job_id}  Poll job status / retrieve transcript
-    POST /api/v1/keys           Generate a new API key (session auth)
-    GET  /api/v1/keys           List API keys (session auth)
-    DELETE /api/v1/keys/{key_id} Revoke an API key (session auth)
+
+Both take an API key, which users create on the /api-keys page. Everything under
+/api/ skips the session and CSRF checks, so keep session-cookie routes out.
 """
 
 from __future__ import annotations
@@ -20,16 +20,9 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from whisper_ui.core.languages import DEFAULT_WHISPER_MODEL
 from whisper_ui.core.models import Job, JobStatus
 from whisper_ui.pipeline.preprocess import SUPPORTED_EXTENSIONS
-from whisper_ui.web.api_auth import (
-    API_KEY_PREFIX,
-    CurrentUser,
-    generate_api_key,
-    get_api_user,
-    hash_api_key,
-    key_prefix,
-)
+from whisper_ui.web.api_auth import CurrentUser, get_api_user
 from whisper_ui.web.auth import owner_filter
-from whisper_ui.web.deps import CurrentUserDep, DbDep, FileStoreDep, RedisDep, SettingsDep  # noqa: TC001
+from whisper_ui.web.deps import DbDep, FileStoreDep, RedisDep, SettingsDep  # noqa: TC001
 from whisper_ui.web.routes.upload import save_upload
 from whisper_ui.web.validation import clamp_num_speakers, mark_enqueue_failed, validate_upload_options
 from whisper_ui.worker.pipeline_dispatcher import enqueue_pipeline
@@ -153,82 +146,3 @@ async def api_get_job(
             response["quality_warning"] = job.quality_warning
 
     return response
-
-
-# --- API key management (uses session auth, not API key auth) ---
-
-
-@router.post("/keys")
-async def api_create_key(
-    request: Request,
-    db: DbDep,
-    user: CurrentUserDep,
-    name: Annotated[str, Form()] = "",
-):
-    key_name = name.strip() or "default"
-    if len(key_name) > 100:
-        raise HTTPException(status_code=400, detail="Key name too long")
-
-    raw_key = generate_api_key()
-    hashed = hash_api_key(raw_key)
-    prefix = key_prefix(raw_key)
-
-    db.conn.execute(
-        "INSERT INTO api_keys (user_id, key_hash, prefix, name, is_active, created_at) "
-        "VALUES (?, ?, ?, ?, 1, datetime('now'))",
-        (user.id, hashed, prefix, key_name),
-    )
-    db.conn.commit()
-
-    logger.info("api key created: user_id=%s name=%r", user.id, key_name)
-
-    return {
-        "key": raw_key,
-        "name": key_name,
-        "message": "Save this key — it will not be shown again.",
-    }
-
-
-@router.get("/keys")
-async def api_list_keys(
-    db: DbDep,
-    user: CurrentUserDep,
-):
-    rows = db.conn.execute(
-        "SELECT id, name, prefix, is_active, created_at, last_used_at "
-        "FROM api_keys WHERE user_id = ? ORDER BY created_at DESC",
-        (user.id,),
-    ).fetchall()
-
-    return {
-        "keys": [
-            {
-                "id": row["id"],
-                "name": row["name"],
-                "prefix": API_KEY_PREFIX + row["prefix"] + "...",
-                "is_active": bool(row["is_active"]),
-                "created_at": row["created_at"],
-                "last_used_at": row["last_used_at"],
-            }
-            for row in rows
-        ]
-    }
-
-
-@router.delete("/keys/{key_id}")
-async def api_revoke_key(
-    key_id: int,
-    db: DbDep,
-    user: CurrentUserDep,
-):
-    cursor = db.conn.execute(
-        "UPDATE api_keys SET is_active = 0 WHERE id = ? AND user_id = ?",
-        (key_id, user.id),
-    )
-    db.conn.commit()
-
-    if cursor.rowcount == 0:
-        raise HTTPException(status_code=404, detail="API key not found")
-
-    logger.info("api key revoked: key_id=%s user_id=%s", key_id, user.id)
-    return {"status": "revoked"}

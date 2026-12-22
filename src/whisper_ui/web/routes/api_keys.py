@@ -1,9 +1,4 @@
-"""Web UI for API key management.
-
-Renders an HTML page where logged-in users can create, view, and revoke
-their API keys.  The actual API endpoints live in :mod:`api`; this module
-provides the browser-friendly counterpart.
-"""
+"""The page where users create, view and revoke their API keys."""
 
 from __future__ import annotations
 
