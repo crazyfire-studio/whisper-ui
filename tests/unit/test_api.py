@@ -139,6 +139,17 @@ class TestApiTranscribe:
             assert "job_id" in data
             assert data["status"] == "queued"
 
+    def test_transcribe_without_a_model_uses_the_default_of_the_deployment(self, app, anon_client, db, test_user):
+        app.state.settings = app.state.settings.model_copy(update={"whisper_model": "base"})
+        with patch("whisper_ui.web.routes.api.enqueue_pipeline") as mock_enqueue:
+            resp = anon_client.post(
+                "/api/v1/transcribe",
+                headers={"Authorization": f"Bearer {_create_api_key(db, test_user.id)}"},
+                files={"file": ("test.mp3", b"\x00" * 100, "audio/mpeg")},
+            )
+        assert resp.status_code == 200
+        assert mock_enqueue.call_args[0][0].model_name == "base"
+
     @pytest.mark.parametrize(("language", "expected"), [("en", BREEZE_MODEL), ("ko", FALLBACK_WHISPER_MODEL)])
     def test_transcribe_records_the_model_the_language_runs_on(self, anon_client, db, test_user, language, expected):
         raw_key = _create_api_key(db, test_user.id)

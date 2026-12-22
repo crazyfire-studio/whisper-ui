@@ -17,7 +17,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
-from whisper_ui.core.languages import DEFAULT_WHISPER_MODEL, model_for_language
+from whisper_ui.core.languages import model_for_language
 from whisper_ui.core.models import Job, JobStatus
 from whisper_ui.pipeline.preprocess import SUPPORTED_EXTENSIONS
 from whisper_ui.web.api_auth import (
@@ -71,12 +71,14 @@ async def api_transcribe(
     user: ApiUserDep,
     file: Annotated[UploadFile, File()],
     language: Annotated[str, Form()] = "zh",
-    model_name: Annotated[str, Form()] = DEFAULT_WHISPER_MODEL,
+    model_name: Annotated[str | None, Form()] = None,
     num_speakers: Annotated[int, Form()] = 0,
     enable_diarization: Annotated[bool, Form()] = False,
     convert_to_traditional: Annotated[bool, Form()] = False,
     llm_correction_enabled: Annotated[bool, Form()] = False,
 ):
+    # The deployment's default, as preselected in the upload form.
+    model_name = model_name or settings.whisper_model
     option_error = validate_upload_options(language, model_name)
     if option_error:
         raise HTTPException(status_code=400, detail=option_error.message)
