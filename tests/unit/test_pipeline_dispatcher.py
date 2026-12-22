@@ -1203,6 +1203,59 @@ def test_stale_finalize_failure_short_circuits_after_retry(monkeypatch, tmp_path
         assert not refreshed.is_canceled, f"attempt-2 sub-job {sub_id} was cancelled by a stale attempt-1 callback"
 
 
+def _retry_as_soon_as_failed(runtime, job, redis, settings, filestore):
+    """Make the FAILED write start a new attempt at once, as a retry click could."""
+
+    def _update_job(updated):
+        if updated.status == JobStatus.FAILED:
+            enqueue_pipeline(job, redis=redis, settings=settings, filestore=filestore)
+
+    runtime.db.update_job.side_effect = _update_job
+
+
+def test_retry_during_finalize_failure_keeps_the_new_attempt_intact(monkeypatch, tmp_path):
+    """The FAILED row is what allows a retry, so the callback must be done with
+    the job's shared Redis state by the time it writes it."""
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    redis = fakeredis.FakeRedis()
+    settings, filestore = _build_settings(ollama=""), _build_filestore(tmp_path)
+    job = Job(id="job-race", filename="m.mp3", filepath=str(tmp_path / "m.mp3"), status=JobStatus.PROCESSING)
+    enqueue_pipeline(job, redis=redis, settings=settings, filestore=filestore)
+    failing = _by_stage(_load_subjobs(redis, job.id))["run_transcribe_align"]
+
+    runtime, builder = _build_completion_runtime(redis, job, tmp_path)
+    _retry_as_soon_as_failed(runtime, job, redis, settings, filestore)
+    monkeypatch.setattr(pd, "build_worker_runtime", builder)
+
+    pd.finalize_failure(failing, redis, RuntimeError, RuntimeError("boom"), None)
+
+    retried = _load_subjobs(redis, job.id)
+    assert retried, "the retry's sub-jobs must belong to the current generation"
+    assert {sub.meta["generation"] for sub in retried} == {pd._current_generation(redis, job.id)}
+    assert PipelineContextStore(redis, job.id).load()["input_path"] == job.filepath
+
+
+def test_retry_during_a_failed_save_keeps_the_new_attempt_intact(monkeypatch, tmp_path):
+    from whisper_ui.core.models import TranscriptResult
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    redis = fakeredis.FakeRedis()
+    settings, filestore = _build_settings(ollama=""), _build_filestore(tmp_path)
+    job = Job(id="job-race-save", filename="m.mp3", filepath=str(tmp_path / "m.mp3"), status=JobStatus.PROCESSING)
+    enqueue_pipeline(job, redis=redis, settings=settings, filestore=filestore)
+    final = _by_stage(_load_subjobs(redis, job.id))["run_postprocess"]
+    PipelineContextStore(redis, job.id).update({"transcript_result": TranscriptResult(language="zh", duration=1.0)})
+
+    runtime, builder = _build_completion_runtime(redis, job, tmp_path, save_side_effect=OSError("disk full"))
+    _retry_as_soon_as_failed(runtime, job, redis, settings, filestore)
+    monkeypatch.setattr(pd, "build_worker_runtime", builder)
+
+    pd.finalize_success(final, redis, None)
+
+    assert PipelineContextStore(redis, job.id).load()["input_path"] == job.filepath
+
+
 def test_stale_finalize_success_short_circuits_after_retry(monkeypatch, tmp_path):
     """Symmetric regression for R2-1: a stale attempt-1 success callback
     must not flip attempt 2's Job row to COMPLETED or persist a stale

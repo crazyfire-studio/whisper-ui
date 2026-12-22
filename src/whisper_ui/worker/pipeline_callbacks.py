@@ -47,7 +47,6 @@ if TYPE_CHECKING:
 
     from whisper_ui.core.models import Job
     from whisper_ui.storage.database import JobDatabase
-    from whisper_ui.worker.progress import RedisProgressReporter
 
 logger = logging.getLogger(__name__)
 
@@ -118,12 +117,16 @@ def format_failure_message(exc_type, exc_value) -> str:
     return ui_labels.JOBS_STAGE_FAILED_GENERIC
 
 
-def mark_failed(job: Job, db: JobDatabase, reporter: RedisProgressReporter, error_msg: str) -> None:
+def mark_failed(job: Job, db: JobDatabase, error_msg: str) -> None:
+    """Record FAILED in SQLite, as the last step of a finalizer.
+
+    The row is what lets the user retry. Anything the finalizer still did to
+    the job's shared Redis keys or files after it could hit the new attempt.
+    """
     job.status = JobStatus.FAILED
     job.error = error_msg[:ERROR_MAX_LENGTH]
     job.progress_message = f"Failed: {error_msg[:ERROR_DISPLAY_LENGTH]}"
     db.update_job(job)
-    reporter.fail(error_msg)
 
 
 def cancel_remaining_subjobs(
