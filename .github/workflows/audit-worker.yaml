@@ -42,7 +42,6 @@ jobs:
         #
         # Also ignored, in code the worker never runs: CVE-2026-137940 (pillow,
         # a crash in ImageMath division, no fixed release; only matplotlib
-        # brings pillow in) and CVE-2026-145808 (transformers, the /load_model
-        # endpoint of `transformers serve`; drop it with the move to 5.25.0).
+        # brings pillow in).
         run: >-
-          uv export --no-emit-project --extra worker --extra worker-llm --format requirements-txt --quiet | uv tool run pip-audit -r /dev/stdin --strict --ignore-vuln PYSEC-2026-139 --ignore-vuln PYSEC-2025-194 --ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-145808
+          uv export --no-emit-project --extra worker --extra worker-llm --format requirements-txt --quiet | uv tool run pip-audit -r /dev/stdin --strict --ignore-vuln PYSEC-2026-139 --ignore-vuln PYSEC-2025-194 --ignore-vuln CVE-2026-137940
