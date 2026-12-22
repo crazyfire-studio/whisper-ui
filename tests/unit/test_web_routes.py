@@ -5,6 +5,7 @@ import re
 from unittest.mock import MagicMock, patch
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from tests.conftest import authed_test_client, flash_messages
 from tests.helpers.store import list_jobs, save_upload
@@ -923,6 +924,22 @@ class TestJobsRoutes:
         assert resp.status_code == 204
         assert db.get_job(job.id) is None
 
+    def test_delete_succeeds_when_redis_is_down(self, client, app, db, filestore):
+        """The row and files are gone by then, so the client must not put the job back."""
+        app.state.redis.delete.side_effect = RedisConnectionError("redis down")
+        single, bulk, batch = (_create_completed_job(db, filestore) for _ in range(3))
+        batch.batch_id = "f" * 32
+        db.update_job(batch)
+
+        responses = [
+            client.delete(f"/jobs/{single.id}"),
+            client.post("/jobs/bulk/delete", data={"job_ids": bulk.id}),
+            client.delete(f"/jobs/batch/{batch.batch_id}"),
+        ]
+
+        assert [resp.status_code for resp in responses] == [204, 204, 204]
+        assert list_jobs(db) == []
+
     def test_delete_nonexistent_job(self, client):
         resp = client.delete("/jobs/00000000000000000000000000000000")
         assert resp.status_code == 404
@@ -1328,7 +1345,7 @@ class TestJobsRoutes:
     def test_delete_job_removes_row_and_logs_when_filestore_fails(self, client, db, filestore, caplog):
         """Row-first delete (C5): the row is removed atomically first to close
         the delete/retry TOCTOU. If the subsequent file reclaim fails, the row
-        stays gone and the orphan is logged for manual/retention cleanup —
+        stays gone and the orphan is logged for manual cleanup —
         the deliberate trade of a rare orphan over acting on a live job.
         """
         import logging as _logging

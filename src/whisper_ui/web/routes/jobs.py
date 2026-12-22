@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Annotated
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from markupsafe import escape
+from redis.exceptions import RedisError
 
 from whisper_ui.core.constants import DEFAULT_JOBS_PER_PAGE, MAX_BULK_ACTION_IDS
 from whisper_ui.core.languages import DEFAULT_WHISPER_MODEL
@@ -150,6 +151,20 @@ async def jobs_list_fragment(
     return templates.TemplateResponse(request=request, name="_job_list.html", context=ctx)
 
 
+async def _forget_progress(redis, job_ids: list[str]) -> None:
+    """Drop the progress hashes of deleted jobs.
+
+    Best effort: the jobs are already gone and the hashes expire on their own,
+    so a Redis error must not report the delete as failed.
+    """
+    if not job_ids:
+        return
+    try:
+        await asyncio.to_thread(redis.delete, *(f"job:{job_id}" for job_id in job_ids))
+    except RedisError:
+        logger.warning("could not drop the progress of %d deleted job(s)", len(job_ids), exc_info=True)
+
+
 async def _reset_and_enqueue_retry(job: Job, db, redis, settings, filestore) -> bool:
     """Atomically claim a FAILED job for retry and re-enqueue its pipeline.
 
@@ -267,7 +282,7 @@ async def bulk_job_action(
 
     succeeded = 0
     failed = 0
-    deleted_keys: list[str] = []
+    deleted_ids: list[str] = []
     for job_id in job_ids:
         job = db.get_job(job_id, owner_id=owner_id)
         if job is None:
@@ -294,15 +309,10 @@ async def bulk_job_action(
                 await asyncio.to_thread(filestore.delete_job_files, job.id)
             except OSError:
                 logger.error("bulk delete: row removed but filestore reclaim failed for job %s", job.id)
-            deleted_keys.append(f"job:{job.id}")
+            deleted_ids.append(job.id)
             succeeded += 1
 
-    # Collapse the per-job progress-key deletes into one offloaded round-trip:
-    # delete routes push all offloadable I/O (the filestore reclaim above and
-    # this Redis cleanup) off the event loop; only the single-connection SQLite
-    # delete stays on it. Avoids up to MAX_BULK_ACTION_IDS blocking calls.
-    if deleted_keys:
-        await asyncio.to_thread(redis.delete, *deleted_keys)
+    await _forget_progress(redis, deleted_ids)
 
     logger.info(
         "bulk action complete: action=%s user_id=%s succeeded=%d failed=%d total=%d",
@@ -458,7 +468,7 @@ async def delete_job(job_id: str, db: DbDep, filestore: FileStoreDep, redis: Red
     # QUEUED) in the window after the check above, the conditional delete
     # matches nothing and we return 409 rather than reclaiming files out from
     # under a freshly-requeued attempt. A file-reclaim failure after the row is
-    # gone leaves orphaned files (logged for manual/retention cleanup) — the
+    # gone leaves orphaned files (logged for manual cleanup) — the
     # deliberate trade of a rare orphan over acting on a live job.
     if not db.delete_terminal_job(job.id):
         return Response(status_code=409)
@@ -471,7 +481,7 @@ async def delete_job(job_id: str, db: DbDep, filestore: FileStoreDep, redis: Red
             user.id,
             exc.__class__.__name__,
         )
-    await asyncio.to_thread(redis.delete, f"job:{job.id}")
+    await _forget_progress(redis, [job.id])
     logger.info(
         "job deleted: job_id=%s user_id=%s filename=%r status_at_delete=%s",
         job.id,
@@ -522,7 +532,7 @@ async def delete_batch(batch_id: str, db: DbDep, filestore: FileStoreDep, redis:
 
     deleted = 0
     failed = 0
-    deleted_keys: list[str] = []
+    deleted_ids: list[str] = []
     for job in all_jobs:
         if job.status not in (JobStatus.COMPLETED, JobStatus.FAILED):
             continue
@@ -535,7 +545,7 @@ async def delete_batch(batch_id: str, db: DbDep, filestore: FileStoreDep, redis:
             await asyncio.to_thread(filestore.delete_job_files, job.id)
         except OSError as exc:
             # Row already removed; a reclaim failure leaves orphaned files
-            # (logged for manual/retention cleanup). Other jobs still get cleaned.
+            # (logged for manual cleanup). Other jobs still get cleaned.
             logger.error(
                 "batch delete: row removed but filestore reclaim failed: job_id=%s batch_id=%s user_id=%s: %s",
                 job.id,
@@ -543,13 +553,10 @@ async def delete_batch(batch_id: str, db: DbDep, filestore: FileStoreDep, redis:
                 user.id,
                 exc.__class__.__name__,
             )
-        deleted_keys.append(f"job:{job.id}")
+        deleted_ids.append(job.id)
         deleted += 1
 
-    # One offloaded round-trip for all progress keys (mirrors bulk_job_action)
-    # rather than a blocking redis.delete per job inside the loop.
-    if deleted_keys:
-        await asyncio.to_thread(redis.delete, *deleted_keys)
+    await _forget_progress(redis, deleted_ids)
 
     logger.info(
         "batch deleted: batch_id=%s user_id=%s deleted=%d failed=%d total=%d",
