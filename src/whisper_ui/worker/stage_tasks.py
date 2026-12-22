@@ -402,8 +402,8 @@ def run_preprocess(parent_job_id: str) -> str:
             PipelineContextStore(runtime.redis, job.id).update({"input_path": job.filepath})
 
     def _resize_downstream_timeouts(job: Job, runtime: WorkerRuntime, context: dict[str, Any]) -> None:
-        # The duration was unknown at enqueue time; size the still-deferred GPU
-        # stages' death-penalty now that preprocess has probed it.
+        # The duration may have been unknown at enqueue time; size the
+        # still-deferred GPU stages' death-penalty now that preprocess probed it.
         # Lazy import: pipeline_dispatcher imports this module at load time.
         from whisper_ui.worker.pipeline_dispatcher import adjust_subjob_timeouts
 
