@@ -2175,6 +2175,26 @@ class TestUploadPost:
         assert mock_enqueue.call_count == 2
         assert {job.filename for job in list_jobs(db)} == {"good.mp3", "good-too.mp3"}
 
+    def test_upload_goes_on_when_a_received_file_cannot_be_read(self, client, db):
+        """Large uploads are spooled to disk, so reading one back can fail too."""
+        from starlette.datastructures import UploadFile
+
+        real_read = UploadFile.read
+
+        async def _read(upload, size=-1):
+            if upload.filename == "bad.mp3":
+                raise OSError("I/O error")
+            return await real_read(upload, size)
+
+        files = [("files", (name, b"ID3 audio", "audio/mpeg")) for name in ("one.mp3", "bad.mp3", "two.mp3")]
+        with (
+            patch("whisper_ui.web.routes.upload.enqueue_pipeline"),
+            patch.object(UploadFile, "read", _read),
+        ):
+            assert self._upload(client, files=files).status_code == 303
+
+        assert {job.filename for job in list_jobs(db)} == {"one.mp3", "two.mp3"}
+
     def test_upload_without_javascript_says_which_file_could_not_be_saved(self, client, filestore):
         with patch.object(filestore, "prepare_upload_dir", side_effect=OSError("disk full")):
             resp = self._upload(client)

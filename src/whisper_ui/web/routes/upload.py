@@ -230,24 +230,6 @@ async def upload_submit(
     for uploaded_file in valid_files:
         display_name = PurePosixPath(uploaded_file.filename or "unknown").name
 
-        # Reject non-media content by skipping just this file, not the whole
-        # batch: earlier valid files in the loop have already been inserted and
-        # enqueued, so an early return here would leave a partial batch while
-        # telling the user the upload failed (prompting a duplicate re-upload).
-        header = await uploaded_file.read(_MAGIC_SNIFF_BYTES)
-        await uploaded_file.seek(0)
-        if _is_disallowed_upload(header):
-            logger.warning(
-                "upload skipped (non-media content): user_id=%s filename=%r",
-                user.id,
-                display_name,
-            )
-            skipped_count += 1
-            if first_skip is None:
-                msg = ui_labels.UPLOAD_INVALID_FILE_CONTENT.format(name=display_name)
-                first_skip = (f"/upload?error=invalid_content&name={quote(display_name)}", msg)
-            continue
-
         job = Job(
             filename=display_name,
             language=language,
@@ -263,9 +245,26 @@ async def upload_submit(
         )
 
         try:
+            # Reject non-media content by skipping just this file, not the whole
+            # batch: earlier valid files in the loop have already been inserted and
+            # enqueued, so an early return here would leave a partial batch while
+            # telling the user the upload failed (prompting a duplicate re-upload).
+            header = await uploaded_file.read(_MAGIC_SNIFF_BYTES)
+            await uploaded_file.seek(0)
+            if _is_disallowed_upload(header):
+                logger.warning(
+                    "upload skipped (non-media content): user_id=%s filename=%r",
+                    user.id,
+                    display_name,
+                )
+                skipped_count += 1
+                if first_skip is None:
+                    msg = ui_labels.UPLOAD_INVALID_FILE_CONTENT.format(name=display_name)
+                    first_skip = (f"/upload?error=invalid_content&name={quote(display_name)}", msg)
+                continue
             dest = await save_upload(filestore, job.id, uploaded_file, display_name, max_size)
         except OSError:
-            # Disk full / permission / I/O error while saving. Degrade to a
+            # Disk full / permission / I/O error while reading or saving. Degrade to a
             # per-file skip like the content and size checks above, instead of
             # letting the OSError escape to a 500 that aborts the whole batch
             # (leaving earlier files already queued and prompting a re-upload).
