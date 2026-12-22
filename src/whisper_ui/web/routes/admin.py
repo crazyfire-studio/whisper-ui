@@ -196,8 +196,9 @@ async def admin_reset_password(
     new_password: Annotated[str, Form()],
 ):
     """Set a user's password directly. Bumps session_version (invalidates
-    all that user's sessions). No "old password" required — the admin is
-    trusted to verify identity through an out-of-band channel.
+    all that user's sessions) and revokes their API keys. No "old password"
+    required — the admin is trusted to verify identity through an
+    out-of-band channel.
 
     Self-reset is allowed (see module docstring) but logged at WARNING
     so audit log searches surface every "admin reset their own password"

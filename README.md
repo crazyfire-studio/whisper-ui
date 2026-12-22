@@ -20,6 +20,7 @@ and Docker deployment (NVIDIA GPU / CPU / AMD ROCm).
 - Real-time progress tracking via Redis
 - Export to SRT, VTT, TXT, JSON, DOCX
 - Batch download of results as ZIP
+- REST API with per-user keys for scripts and agents
 - Docker Compose deployment with NVIDIA GPU, CPU, and AMD ROCm profiles
 
 **Supported formats:** `.mp3`, `.wav`, `.m4a`, `.flac`, `.ogg`, `.wma`, `.aac`, `.opus`, `.mp4`, `.webm`, `.mkv`
@@ -231,10 +232,21 @@ and plays its source media without signing in. A link has no expiry. It
 stops working when it is revoked in the viewer, and while the owner's
 account is deactivated; reactivating the account brings it back.
 
+**REST API:** a user creates keys on the `/api-keys` page and sends one as
+`Authorization: Bearer <key>`. A key has the same rights as its user and does
+not expire. It stops working when it is revoked, when the user's password is
+reset, and while the account is deactivated.
+
+| Endpoint                    | Purpose                                                                                                                                                                                                                  |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /api/v1/transcribe`   | Upload `file` as multipart form data. Optional fields: `language` (default `zh`), `model_name`, `num_speakers`, `enable_diarization`, `convert_to_traditional`, `llm_correction_enabled`. Returns `job_id` and `status`. |
+| `GET /api/v1/jobs/{job_id}` | Status and progress, then the transcript in `result` or the reason in `error`.                                                                                                                                           |
+
 **Operational notes:**
 
 - Admin resets a forgotten password directly (no SMTP required). Pass
-  the new password to the user through any out-of-band channel.
+  the new password to the user through any out-of-band channel. The reset
+  also ends that user's sessions and revokes their API keys.
 - An admin can also reset their own password through the same UI; the
   action is logged at WARNING level and invalidates their current
   session, so they must log in again with the new password.

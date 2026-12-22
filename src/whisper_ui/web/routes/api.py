@@ -4,8 +4,8 @@ Endpoints:
     POST /api/v1/transcribe     Upload a file and start transcription
     GET  /api/v1/jobs/{job_id}  Poll job status / retrieve transcript
 
-Both take an API key, which users create on the /api-keys page. Everything under
-/api/ skips the session and CSRF checks, so keep session-cookie routes out.
+Both take an API key, which users create on the /api-keys page. AuthMiddleware
+checks it for every path under /api/v1/ and ignores the session cookie there.
 """
 
 from __future__ import annotations
@@ -15,14 +15,13 @@ import logging
 from pathlib import PurePosixPath
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from whisper_ui.core.languages import model_for_language
 from whisper_ui.core.models import Job, JobStatus
 from whisper_ui.pipeline.preprocess import SUPPORTED_EXTENSIONS
-from whisper_ui.web.api_auth import CurrentUser, get_api_user
 from whisper_ui.web.auth import owner_filter
-from whisper_ui.web.deps import DbDep, FileStoreDep, RedisDep, SettingsDep  # noqa: TC001
+from whisper_ui.web.deps import CurrentUserDep, DbDep, FileStoreDep, RedisDep, SettingsDep  # noqa: TC001
 from whisper_ui.web.progress_stages import read_progress
 from whisper_ui.web.routes.upload import save_upload
 from whisper_ui.web.validation import clamp_num_speakers, mark_enqueue_failed, validate_upload_options
@@ -32,8 +31,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1")
 
-ApiUserDep = Annotated[CurrentUser, Depends(get_api_user)]
-
 
 @router.post("/transcribe")
 async def api_transcribe(
@@ -42,7 +39,7 @@ async def api_transcribe(
     filestore: FileStoreDep,
     redis: RedisDep,
     settings: SettingsDep,
-    user: ApiUserDep,
+    user: CurrentUserDep,
     file: Annotated[UploadFile, File()],
     language: Annotated[str, Form()] = "zh",
     model_name: Annotated[str | None, Form()] = None,
@@ -118,7 +115,7 @@ async def api_get_job(
     db: DbDep,
     filestore: FileStoreDep,
     redis: RedisDep,
-    user: ApiUserDep,
+    user: CurrentUserDep,
 ):
     job = db.get_job(job_id, owner_id=owner_filter(user))
     if job is None:
