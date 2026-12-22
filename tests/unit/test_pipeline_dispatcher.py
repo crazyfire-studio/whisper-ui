@@ -1301,6 +1301,16 @@ def _assert_only_the_retry_is_live(redis, job, runtime):
     assert PipelineContextStore(redis, job.id).load()["input_path"] == job.filepath
 
 
+def _record_stop_commands(monkeypatch) -> list[str]:
+    """RQ reports a stage as started while its failure callback runs, so a stop
+    command to it would kill the callback before it writes FAILED."""
+    stopped: list[str] = []
+    monkeypatch.setattr(
+        "whisper_ui.worker.pipeline_callbacks.send_stop_job_command", lambda _redis, job_id: stopped.append(job_id)
+    )
+    return stopped
+
+
 def test_two_stages_failing_together_leave_a_retry_alone(monkeypatch, tmp_path):
     """The second callback is already past its stale check when the first one
     finishes and the user retries."""
@@ -1335,6 +1345,37 @@ def test_two_stages_failing_together_leave_a_retry_alone(monkeypatch, tmp_path):
     _assert_only_the_retry_is_live(redis, job, runtime)
 
 
+def test_a_failing_stage_does_not_stop_the_one_that_ends_the_attempt(monkeypatch, tmp_path):
+    """The other callback has the claim but has not written FAILED yet."""
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    redis = fakeredis.FakeRedis()
+    job = Job(
+        id="job-claimed",
+        filename="m.mp3",
+        filepath=str(tmp_path / "m.mp3"),
+        status=JobStatus.PROCESSING,
+        enable_diarization=True,
+    )
+    enqueue_pipeline(job, redis=redis, settings=_build_settings(ollama=""), filestore=_build_filestore(tmp_path))
+    stages = _by_stage(_load_subjobs(redis, job.id))
+    stages["run_transcribe_align"].set_status(RQJobStatus.STARTED)
+    stopped = _record_stop_commands(monkeypatch)
+
+    _, builder = _build_completion_runtime(redis, job, tmp_path)
+    monkeypatch.setattr(pd, "build_worker_runtime", builder)
+    real_load = PipelineContextStore.load
+
+    def _load(self):
+        assert pd._claim_attempt(redis, job.id, 1)
+        return real_load(self)
+
+    monkeypatch.setattr(PipelineContextStore, "load", _load)
+    pd.finalize_failure(stages["run_diarize"], redis, RuntimeError, RuntimeError("second"), None)
+
+    assert stopped == []
+
+
 def test_late_enqueue_error_leaves_a_retry_alone(monkeypatch, tmp_path):
     """The first stage fails, and the user retries, while the rest of the
     pipeline is still being enqueued."""
@@ -1356,15 +1397,18 @@ def test_late_enqueue_error_leaves_a_retry_alone(monkeypatch, tmp_path):
             return real_enqueue(self, func, *args, **kwargs)
         monkeypatch.setattr(Queue, "enqueue", real_enqueue)
         failing = _by_stage(_load_subjobs(redis, job.id))["run_preprocess"]
+        failing.set_status(RQJobStatus.STARTED)
         pd.finalize_failure(failing, redis, RuntimeError, RuntimeError("boom"), None)
         raise ConnectionError("redis went away")
 
     monkeypatch.setattr(Queue, "enqueue", _enqueue)
+    stopped = _record_stop_commands(monkeypatch)
 
     # No error for the caller, which would otherwise mark the retried job FAILED.
     assert enqueue_pipeline(job, redis=redis, settings=settings, filestore=filestore) is None
 
     _assert_only_the_retry_is_live(redis, job, runtime)
+    assert stopped == []
 
 
 def test_stale_finalize_success_short_circuits_after_retry(monkeypatch, tmp_path):

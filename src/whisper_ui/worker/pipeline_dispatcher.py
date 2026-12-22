@@ -196,11 +196,13 @@ def _abandon_enqueue(redis: Redis, parent_job_id: str, generation: int, enqueued
     Best effort: Redis is the likely reason the enqueue failed.
     """
     try:
-        claimed = _claim_attempt(redis, parent_job_id, generation)
+        # Without the claim, a stop could kill the callback that has it. What was
+        # enqueued since then waits on the failed stage and never starts.
+        if not _claim_attempt(redis, parent_job_id, generation):
+            return False
         cancel_remaining_subjobs(redis, [sub.id for sub in enqueued])
-        if claimed:
-            PipelineContextStore(redis, parent_job_id).delete()
-        return claimed
+        PipelineContextStore(redis, parent_job_id).delete()
+        return True
     except Exception:
         logger.warning("Could not stop the partial pipeline of job %s", parent_job_id, exc_info=True)
         return True
@@ -725,20 +727,23 @@ def finalize_failure(rq_job, connection, _exc_type, exc_value, _traceback) -> No
         # Stays True when Redis fails below: the job must not be left in progress.
         claimed = True
         try:
-            if meta_generation is not None:
-                cancel_remaining_subjobs(
-                    runtime.redis,
-                    _load_subjob_ids(runtime.redis, parent_job_id, meta_generation),
-                    exclude=rq_job.id,
-                )
             # Before the claim: this write is gated on the attempt's generation.
             reporter.fail(error_msg)
             # A SimpleWorker stage cannot be stopped mid-run, so a sibling can
-            # survive the cancel above; the claim also fences off its writes.
+            # survive the cancel below; the claim also fences off its writes.
             if meta_generation is None:
                 _bump_generation(runtime.redis, parent_job_id)
             else:
                 claimed = _claim_attempt(runtime.redis, parent_job_id, meta_generation)
+                # Only with the claim: RQ still reports a stage as started while
+                # its failure callback runs, so a stop would kill the callback
+                # that has the claim before it writes FAILED.
+                if claimed:
+                    cancel_remaining_subjobs(
+                        runtime.redis,
+                        _load_subjob_ids(runtime.redis, parent_job_id, meta_generation),
+                        exclude=rq_job.id,
+                    )
         finally:
             if claimed:
                 _discard_attempt_state(runtime, parent_job_id, context, ctx_store, meta_generation)
