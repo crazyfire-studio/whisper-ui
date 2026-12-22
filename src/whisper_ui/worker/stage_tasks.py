@@ -402,10 +402,8 @@ def run_preprocess(parent_job_id: str) -> str:
             PipelineContextStore(runtime.redis, job.id).update({"input_path": job.filepath})
 
     def _resize_downstream_timeouts(job: Job, runtime: WorkerRuntime, context: dict[str, Any]) -> None:
-        # URL jobs were enqueued before their media existed, so every sub-job
-        # got job_timeout_default. Now that preprocess knows the real audio
-        # duration, give the still-deferred GPU stages a duration-scaled
-        # death-penalty (what a file upload already gets at enqueue time).
+        # The duration may have been unknown at enqueue time; size the
+        # still-deferred GPU stages' death-penalty now that preprocess probed it.
         # Lazy import: pipeline_dispatcher imports this module at load time.
         from whisper_ui.worker.pipeline_dispatcher import adjust_subjob_timeouts
 
