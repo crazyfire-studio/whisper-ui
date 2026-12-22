@@ -126,10 +126,7 @@ def _banded_progress(
 ) -> ProgressCallback:
     """Wrap a throttled reporter so stages can emit local [0, 1] progress.
 
-    Each stage's local progress is linearly mapped into its global band using
-    the same formula as the single-process test orchestrator in
-    ``tests/helpers/orchestrator.py``, so a stage reports identically whether
-    driven by the production RQ DAG or that test helper.
+    Each stage's local progress is linearly mapped into its global band.
     """
     start, end = band
     span = end - start
@@ -150,9 +147,7 @@ def _execute_stage(
 ) -> dict[str, Any]:
     """Run a stage and convert non-timeout failures into ``PipelineError``.
 
-    Emits the same error shape ``finalize_failure`` already knows how to
-    classify — the contract shared with the single-process test orchestrator
-    in ``tests/helpers/orchestrator.py``.
+    Emits the error shape ``finalize_failure`` knows how to classify.
     """
     try:
         updated = stage.execute(context, on_progress=on_progress)
@@ -402,10 +397,8 @@ def run_preprocess(parent_job_id: str) -> str:
             PipelineContextStore(runtime.redis, job.id).update({"input_path": job.filepath})
 
     def _resize_downstream_timeouts(job: Job, runtime: WorkerRuntime, context: dict[str, Any]) -> None:
-        # URL jobs were enqueued before their media existed, so every sub-job
-        # got job_timeout_default. Now that preprocess knows the real audio
-        # duration, give the still-deferred GPU stages a duration-scaled
-        # death-penalty (what a file upload already gets at enqueue time).
+        # The duration may have been unknown at enqueue time; size the
+        # still-deferred GPU stages' death-penalty now that preprocess probed it.
         # Lazy import: pipeline_dispatcher imports this module at load time.
         from whisper_ui.worker.pipeline_dispatcher import adjust_subjob_timeouts
 

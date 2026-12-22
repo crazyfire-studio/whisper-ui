@@ -5,9 +5,9 @@ every other I/O boundary real — ffmpeg, SQLite, the filestore, and a
 fakeredis stand-in for Redis. The dispatcher fans the job out into RQ
 sub-jobs, an in-process ``SimpleWorker`` burst loop drains them, and
 finalize_success marks the parent COMPLETED. This proves that the code
-we own (routes, dispatcher, stage_tasks, orchestrator, postprocess,
-exporters) wires up correctly end-to-end without depending on multi-GB
-model downloads or GPUs in CI.
+we own (routes, dispatcher, stage_tasks, postprocess, exporters) wires up
+correctly end-to-end without depending on multi-GB model downloads or GPUs
+in CI.
 
 Skipped when ffmpeg is not on PATH or fakeredis is not installed; mark
 the test as ``integration`` so the default ``pytest`` run leaves it
@@ -154,7 +154,7 @@ def integration_client(integration_app: Any, integration_user: Any) -> TestClien
 def _patch_inference_stages(monkeypatch: pytest.MonkeyPatch) -> None:
     """Replace whisperx-backed stages with deterministic fakes.
 
-    Postprocess/orchestrator/preprocess all run for real so that ffmpeg,
+    Postprocess and preprocess run for real so that ffmpeg,
     the SQLite job state machine, the throttled progress reporter, and
     the filestore IO are exercised exactly as in production.
     """
