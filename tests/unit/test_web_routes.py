@@ -232,8 +232,10 @@ class TestDashboardRoutes:
         with patch("whisper_ui.web.routes.dashboard.asyncio.to_thread", _to_thread):
             html = client.get(path).text
 
+        assert db.get_job(job.id).status == JobStatus.COMPLETED
         assert f'id="dashboard-active-{job.id}"' in html
         assert ui_labels.HOME_ACTIVE_COUNT.format(count=1) in html
+        assert ui_labels.DASHBOARD_RECENT_SECTION not in html
 
     def test_dashboard_polls_slowly_when_idle(self, client, db):
         resp = client.get("/")
