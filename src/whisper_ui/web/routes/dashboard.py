@@ -57,9 +57,6 @@ async def _active_context(db, redis, settings, owner_id: int | None) -> dict:
         "lanes": lanes,
         "progress_tracks": tracks,
         "queued_jobs": queued,
-        # Counted separately: the lanes show at most _RUNNING_SHOWN jobs.
-        "processing_count": db.count_jobs(status=JobStatus.PROCESSING.value, owner_id=owner_id),
-        "queued_count": db.count_jobs(status=JobStatus.QUEUED.value, owner_id=owner_id),
     }
 
 
@@ -67,13 +64,11 @@ def _attention_context(db, owner_id: int | None) -> dict:
     """Failed jobs, then quality warnings from the summary window, up to three shown."""
     first_day = datetime.now(UTC).astimezone(DISPLAY_TIMEZONE).date() - timedelta(days=_SUMMARY_DAYS - 1)
     since = datetime.combine(first_day, time.min, tzinfo=DISPLAY_TIMEZONE).astimezone(UTC).isoformat()
-    failed_count = db.count_jobs(status=JobStatus.FAILED.value, owner_id=owner_id)
     warned_count = db.count_quality_warnings_since(since, owner_id=owner_id)
     failed = db.list_recently_finished(status=JobStatus.FAILED.value, limit=_ATTENTION_SHOWN, owner_id=owner_id)
     warned = db.list_quality_warnings_since(since, limit=_ATTENTION_SHOWN, owner_id=owner_id)
     return {
         "attention_items": (failed + warned)[:_ATTENTION_SHOWN],
-        "attention_failed": failed_count,
         "attention_warned": warned_count,
     }
 
@@ -84,12 +79,13 @@ def _recent_context(db, owner_id: int | None) -> dict:
 
 
 def _summary_context(db, owner_id: int | None) -> dict:
-    """The figures of the summary strip, without the attention counts."""
+    """Counts per status, for the summary strip and the lists that show only the first few jobs."""
     status_counts = db.get_status_counts(owner_id=owner_id)
     return {
         "total_jobs": sum(status_counts.values()),
         "processing_count": status_counts.get(JobStatus.PROCESSING.value, 0),
         "queued_count": status_counts.get(JobStatus.QUEUED.value, 0),
+        "attention_failed": status_counts.get(JobStatus.FAILED.value, 0),
         "days": db.daily_summary(days=_SUMMARY_DAYS, owner_id=owner_id),
     }
 

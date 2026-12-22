@@ -174,18 +174,6 @@ class JobDatabase:
             return None
         return _row_to_job(row)
 
-    def count_jobs(self, *, status: str | None = None, owner_id: int | None = None) -> int:
-        """Count jobs, optionally restricted by status and/or owner.
-
-        ``owner_id=None`` disables the owner filter (admin views and system
-        callers); ``WHERE owner_id = ?`` never matches NULL rows so legacy
-        pre-auth jobs are invisible to per-user counts.
-        """
-        clauses, params = _job_filter(status=status, owner_id=owner_id)
-        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
-        row = self._conn.execute(f"SELECT COUNT(*) FROM jobs{where}", params).fetchone()
-        return row[0]
-
     def list_jobs_filtered(
         self,
         *,
@@ -197,8 +185,9 @@ class JobDatabase:
     ) -> list[Job]:
         """List jobs filtered by status and/or owner, newest first unless ``oldest_first``.
 
-        See :meth:`count_jobs` for the ``owner_id`` semantics — passing
-        ``None`` returns rows for any owner (admin view).
+        ``owner_id=None`` disables the owner filter (admin views and system
+        callers); ``WHERE owner_id = ?`` never matches NULL rows, so legacy
+        pre-auth jobs are invisible to users.
         """
         clauses, params = _job_filter(status=status, owner_id=owner_id)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
@@ -493,19 +482,6 @@ class JobDatabase:
         """Count completed jobs flagged with a quality warning since ``since_iso``."""
         where, params = self._quality_warning_filter(since_iso, owner_id)
         return self._conn.execute(f"SELECT COUNT(*) FROM jobs WHERE {where}", params).fetchone()[0]
-
-    def has_active_jobs(self, *, owner_id: int | None = None) -> bool:
-        if owner_id is not None:
-            row = self._conn.execute(
-                "SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN (?, ?) AND owner_id = ?)",
-                (JobStatus.QUEUED.value, JobStatus.PROCESSING.value, owner_id),
-            ).fetchone()
-        else:
-            row = self._conn.execute(
-                "SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN (?, ?))",
-                (JobStatus.QUEUED.value, JobStatus.PROCESSING.value),
-            ).fetchone()
-        return bool(row[0])
 
     def try_claim_retry(self, job_id: str, duration: float | None) -> bool:
         """Atomically transition a FAILED job to QUEUED for a retry.

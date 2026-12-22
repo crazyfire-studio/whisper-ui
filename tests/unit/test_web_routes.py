@@ -9,7 +9,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 
 from tests.conftest import authed_test_client, flash_messages
 from tests.helpers.store import list_jobs, save_upload
-from whisper_ui.core.constants import MAX_BATCH_SIZE, MULTIPART_HEADROOM_BYTES
+from whisper_ui.core.constants import DEFAULT_JOBS_PER_PAGE, MAX_BATCH_SIZE, MULTIPART_HEADROOM_BYTES
 from whisper_ui.core.languages import LANGUAGE_LABELS
 from whisper_ui.core.models import Job, JobStatus, Segment, TranscriptResult
 from whisper_ui.ui import labels as ui_labels
@@ -589,6 +589,36 @@ class TestJobsRoutes:
 
         assert on_event_loop == [False]
 
+    @pytest.mark.parametrize(
+        ("status", "query", "polls"),
+        [
+            (JobStatus.QUEUED, "", True),
+            (JobStatus.PROCESSING, "", True),
+            (JobStatus.PROCESSING, "completed", True),
+            (JobStatus.COMPLETED, "completed", False),
+            (JobStatus.FAILED, "", False),
+        ],
+    )
+    def test_job_list_polls_only_while_the_user_has_an_active_job(self, client, db, status, query, polls):
+        db.insert_job(Job(filename="a.mp3", status=status))
+        db.insert_job(Job(filename="other-user.mp3", status=JobStatus.PROCESSING, owner_id=999))
+
+        html = client.get(f"/jobs/list?status={query}").text
+
+        assert ("every 3s" in html) is polls
+
+    @pytest.mark.parametrize(("query", "matching"), [("", 2), ("completed", 1)])
+    def test_job_list_pages_count_only_the_filtered_jobs(self, client, db, query, matching):
+        for _ in range(DEFAULT_JOBS_PER_PAGE):
+            db.insert_job(Job(filename="a.mp3", status=JobStatus.COMPLETED))
+        db.insert_job(Job(filename="b.mp3", status=JobStatus.COMPLETED))
+        db.insert_job(Job(filename="c.mp3", status=JobStatus.FAILED))
+
+        html = client.get(f"/jobs/list?status={query}").text
+
+        count = DEFAULT_JOBS_PER_PAGE + matching
+        assert ui_labels.JOBS_PAGE_INFO.format(current=1, total=2, count=count) in html
+
     def test_jobs_page_empty(self, client):
         resp = client.get("/jobs")
         assert resp.status_code == 200
@@ -1142,14 +1172,14 @@ class TestJobsRoutes:
         src = Job(filename="gone.mp3", status=JobStatus.COMPLETED, language="zh")
         src.result_path = str(filestore.save_result(src.id, result))
         db.insert_job(src)
-        before = db.count_jobs()
+        before = len(list_jobs(db))
 
         with patch("whisper_ui.web.routes.jobs.enqueue_pipeline") as mock_enqueue:
             resp = client.post(f"/jobs/{src.id}/re-transcribe", data={"language": "zh", "model_name": "large-v3"})
 
         assert resp.status_code == 409
         mock_enqueue.assert_not_called()
-        assert db.count_jobs() == before
+        assert len(list_jobs(db)) == before
 
     def test_re_transcribe_url_job_skips_copy_and_reenqueues(self, client, db, filestore):
         result = TranscriptResult(segments=[], language="zh", duration=60.0)

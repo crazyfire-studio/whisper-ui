@@ -223,24 +223,6 @@ def test_list_jobs_ignores_unknown_db_fields(db: JobDatabase):
     assert all(j.filename in ("a.mp3", "b.mp3") for j in jobs)
 
 
-def test_count_jobs_total(db: JobDatabase):
-    for i in range(3):
-        db.insert_job(Job(filename=f"file{i}.mp3", filepath=f"/tmp/file{i}.mp3"))
-    assert db.count_jobs() == 3
-
-
-def test_count_jobs_by_status(db: JobDatabase):
-    for i in range(3):
-        job = Job(filename=f"file{i}.mp3", filepath=f"/tmp/file{i}.mp3")
-        if i == 2:
-            job.status = JobStatus.COMPLETED
-        db.insert_job(job)
-
-    assert db.count_jobs(status="pending") == 2
-    assert db.count_jobs(status="completed") == 1
-    assert db.count_jobs(status="failed") == 0
-
-
 def test_list_jobs_filtered_no_filter(db: JobDatabase):
     for i in range(5):
         db.insert_job(Job(filename=f"file{i}.mp3", filepath=f"/tmp/file{i}.mp3"))
@@ -515,38 +497,6 @@ def test_jobs_list_query_uses_created_at_index(tmp_path):
     assert "USE TEMP B-TREE FOR ORDER BY" not in plan_text
 
 
-def test_has_active_jobs_empty(db: JobDatabase):
-    assert db.has_active_jobs() is False
-
-
-def test_has_active_jobs_only_terminal(db: JobDatabase):
-    completed = Job(filename="done.mp3", filepath="/tmp/done.mp3")
-    completed.status = JobStatus.COMPLETED
-    db.insert_job(completed)
-
-    failed = Job(filename="err.mp3", filepath="/tmp/err.mp3")
-    failed.status = JobStatus.FAILED
-    db.insert_job(failed)
-
-    assert db.has_active_jobs() is False
-
-
-def test_has_active_jobs_with_queued(db: JobDatabase):
-    queued = Job(filename="q.mp3", filepath="/tmp/q.mp3")
-    queued.status = JobStatus.QUEUED
-    db.insert_job(queued)
-
-    assert db.has_active_jobs() is True
-
-
-def test_has_active_jobs_with_processing(db: JobDatabase):
-    processing = Job(filename="p.mp3", filepath="/tmp/p.mp3")
-    processing.status = JobStatus.PROCESSING
-    db.insert_job(processing)
-
-    assert db.has_active_jobs() is True
-
-
 def test_llm_correction_enabled_roundtrip(db: JobDatabase):
     job = Job(filename="t.mp3", filepath="/tmp/t.mp3", llm_correction_enabled=True)
     db.insert_job(job)
@@ -705,24 +655,6 @@ def test_list_jobs_filtered_with_owner_excludes_other_owners(db: JobDatabase):
     assert {j.filename for j in admin_jobs} == {"a.mp3", "b.mp3", "c.mp3"}
 
 
-def test_count_jobs_with_owner_excludes_other_owners(db: JobDatabase):
-    db.insert_job(Job(filename="a.mp3", filepath="/tmp/a.mp3", owner_id=1))
-    db.insert_job(Job(filename="b.mp3", filepath="/tmp/b.mp3", owner_id=2))
-
-    assert db.count_jobs(owner_id=1) == 1
-    assert db.count_jobs() == 2
-
-
-def test_count_jobs_combines_status_and_owner_filter(db: JobDatabase):
-    completed = Job(filename="a.mp3", filepath="/tmp/a.mp3", owner_id=1)
-    completed.status = JobStatus.COMPLETED
-    db.insert_job(completed)
-    db.insert_job(Job(filename="b.mp3", filepath="/tmp/b.mp3", owner_id=1))  # PENDING
-
-    assert db.count_jobs(status=JobStatus.COMPLETED.value, owner_id=1) == 1
-    assert db.count_jobs(owner_id=1) == 2
-
-
 def test_get_status_counts_with_owner_only_counts_user_jobs(db: JobDatabase):
     job_user = Job(filename="a.mp3", filepath="/tmp/a.mp3", owner_id=1)
     job_user.status = JobStatus.COMPLETED
@@ -830,18 +762,6 @@ def test_list_jobs_filtered_oldest_first_reverses_the_order(db: JobDatabase):
 
     assert [j.filename for j in db.list_jobs_filtered(limit=10)] == ["b", "a"]
     assert [j.filename for j in db.list_jobs_filtered(limit=10, oldest_first=True)] == ["a", "b"]
-
-
-def test_has_active_jobs_with_owner(db: JobDatabase):
-    user_queued = Job(filename="a.mp3", filepath="/tmp/a.mp3", owner_id=1)
-    user_queued.status = JobStatus.QUEUED
-    db.insert_job(user_queued)
-    other_queued = Job(filename="b.mp3", filepath="/tmp/b.mp3", owner_id=2)
-    other_queued.status = JobStatus.QUEUED
-    db.insert_job(other_queued)
-
-    assert db.has_active_jobs(owner_id=1) is True
-    assert db.has_active_jobs(owner_id=999) is False
 
 
 def test_list_jobs_by_batch_with_owner_filters_out_other_users(db: JobDatabase):
