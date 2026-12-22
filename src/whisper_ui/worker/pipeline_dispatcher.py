@@ -145,20 +145,21 @@ def _clear_subjob_set(redis: Redis, parent_job_id: str, generation: int) -> None
 
 
 def _refresh_pipeline_state_ttl(redis: Redis, parent_job_id: str) -> None:
-    """Re-arm the TTL on a live pipeline's generation and subjobs keys.
+    """Re-arm the TTL on a live pipeline's generation, subjobs and context keys.
 
     A spared stale candidate has already been PROCESSING longer than the
     stale threshold; behind a deep enough backlog its state keys could
     outlive PIPELINE_STATE_TTL_SECONDS and expire, after which the next
     liveness probe would misread the still-queued pipeline as dead and reap
-    it. Refreshing on every spare keeps the keys alive exactly as long as
-    the job is.
+    it, or the remaining stages would run without their input. Refreshing on
+    every spare keeps the keys alive exactly as long as the job is.
     """
     generation = _current_generation(redis, parent_job_id)
     if generation is None:
         return
     redis.expire(_generation_key(parent_job_id), PIPELINE_STATE_TTL_SECONDS)
     redis.expire(_subjobs_key(parent_job_id, generation), PIPELINE_STATE_TTL_SECONDS)
+    PipelineContextStore(redis, parent_job_id).refresh_ttl()
 
 
 def adjust_subjob_timeouts(

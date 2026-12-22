@@ -1909,9 +1909,9 @@ def test_recover_stale_pipeline_jobs_recovers_stranded_queued_job(tmp_path):
 
 
 def test_recover_stale_pipeline_jobs_refreshes_ttl_of_spared_candidates(tmp_path):
-    """A spared candidate's generation/subjobs keys get their TTL re-armed so a
-    backlog deeper than PIPELINE_STATE_TTL_SECONDS cannot expire them and flip
-    a later liveness probe to a false 'dead' verdict."""
+    """A spared candidate's state keys get their TTL re-armed so a backlog
+    deeper than PIPELINE_STATE_TTL_SECONDS cannot expire them and flip a later
+    liveness probe to a false 'dead' verdict, or strand a stage without input."""
     from whisper_ui.storage.database import JobDatabase
     from whisper_ui.ui.labels import JOBS_STALE_ERROR
     from whisper_ui.worker import pipeline_dispatcher as pd
@@ -1931,8 +1931,9 @@ def test_recover_stale_pipeline_jobs_refreshes_ttl_of_spared_candidates(tmp_path
         gen_key = pd._generation_key(job.id)
         sub_key = pd._subjobs_key(job.id, int(redis.get(gen_key)))
         # Simulate keys nearing expiry after a long wait in a deep backlog.
-        redis.expire(gen_key, 60)
-        redis.expire(sub_key, 60)
+        ctx_key = f"whisper:ctx:{job.id}"
+        for key in (gen_key, sub_key, ctx_key):
+            redis.expire(key, 60)
 
         recovered = pd.recover_stale_pipeline_jobs(db, redis, timeout_seconds=60, error_message=JOBS_STALE_ERROR)
 
@@ -1940,6 +1941,7 @@ def test_recover_stale_pipeline_jobs_refreshes_ttl_of_spared_candidates(tmp_path
         assert db.get_job(job.id).status == JobStatus.PROCESSING
         assert redis.ttl(gen_key) > 60, "spared candidate's generation key TTL must be re-armed"
         assert redis.ttl(sub_key) > 60, "spared candidate's subjobs key TTL must be re-armed"
+        assert redis.ttl(ctx_key) > 60, "spared candidate's context TTL must be re-armed"
     finally:
         db.close()
 
