@@ -73,6 +73,7 @@
           if (previous) previous.classList.remove('is-current');
         }
         this.current = k;
+        this.activeIdx = this.matches[k];
         var line = lines[this.matches[k]];
         var mark = line.textEl.querySelector('mark');
         if (mark) mark.classList.add('is-current');
@@ -88,7 +89,7 @@
 
   // Playback for the lines: marks the one being spoken and, while `follows()`
   // is true, keeps it in view. `activeIdx` is the line the reader is at: the
-  // one followed or jumped to.
+  // one followed or jumped to, a search match included.
   window.transcriptPlayback = function (follows) {
     var media = function () { return document.getElementById('media-player'); };
     return {

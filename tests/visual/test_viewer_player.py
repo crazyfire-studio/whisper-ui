@@ -84,6 +84,7 @@ _COPIED_AFTER = """
   let copied = null;
   window.whisperCopy = text => { copied = text; };
   const viewer = viewerData(4, {}, true);
+  viewer.searchFor = function (query) { this.query = query; this.applySearch(); };
   viewer.initPlayer();
   for (const [method, argument] of steps.calls) viewer[method](argument);
   viewer.copyActive();
@@ -101,8 +102,22 @@ _COPIED_AFTER = """
         # Reading elsewhere while the audio plays on.
         ([["navigateSegments", 1], ["_onTimeUpdate", 3.5]], False, "b"),
         ([["seekTo", 2.0], ["_onTimeUpdate", 2.1]], False, "c"),
+        ([["searchFor", "c"]], True, "c"),
     ],
 )
 def test_the_copy_shortcut_takes_the_line_the_reader_is_at(viewer_page: Page, calls, follow, copied) -> None:
     viewer_page.add_script_tag(path=_TRANSCRIPT_JS)
     assert viewer_page.evaluate(_COPIED_AFTER, {"calls": calls, "store": {"follow": follow}}) == copied
+
+
+def test_the_timeline_without_media_moves_the_reader_to_the_line_it_shows(viewer_page: Page) -> None:
+    line = viewer_page.evaluate("""
+    () => {
+      document.getElementById('media-player').remove();
+      let line = null;
+      window.addEventListener('transcript-line', event => { line = event.detail; });
+      viewerPlayer(4).seek(2.5);
+      return line;
+    }
+    """)
+    assert line == 2

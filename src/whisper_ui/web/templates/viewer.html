@@ -72,6 +72,7 @@
 {#- Single quotes: tojson output is only safe inside single-quoted attributes. #}
 <div class="v-main" x-data='viewerData({{ result.segments|length }}, {{ labels.VIEWER_SEARCH_TEXTS|tojson }}, {{ "false" if search_on_enter else "true" }})'
      x-init="initPlayer()"
+     @transcript-line.window="activeIdx = $event.detail"
 @keydown.window="
   const tag = document.activeElement.tagName;
   {# Form controls and an open dialog (re-transcribe) keep their own keys:
@@ -252,7 +253,10 @@ window.viewerPlayer = function(duration) {
       var target = null;
       var segments = document.querySelectorAll('.segment[data-start]');
       for (var i = 0; i < segments.length && parseFloat(segments[i].dataset.start) <= this.t; i++) target = segments[i];
-      if (target) target.scrollIntoView({ block: 'center' });
+      if (!target) return;
+      target.scrollIntoView({ block: 'center' });
+      // The transcript is a separate component.
+      window.dispatchEvent(new CustomEvent('transcript-line', { detail: Number(target.dataset.segIdx) }));
     },
     seekToPointer(event) {
       var box = event.currentTarget.getBoundingClientRect();
