@@ -156,13 +156,6 @@
       }, 200);
     });
 
-    // Listen for HX-Trigger showToast events
-    document.body.addEventListener('showToast', function(evt) {
-      if (evt.detail && Alpine.store('toasts')) {
-        Alpine.store('toasts').add(evt.detail);
-      }
-    });
-
     // htmx error handling — show toast on network errors. Quiet polls are
     // skipped: a failed background tick retries on the next interval, and
     // toasting it every 3s during a backend hiccup buries the user in
