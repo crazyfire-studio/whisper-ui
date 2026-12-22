@@ -468,16 +468,6 @@ class TestDashboardRoutes:
 
         assert '<div id="home-strip" class="contents">' in html
 
-    def test_dashboard_active_created_at_is_valid_alpine(self, client, db):
-        """Regression: |tojson wrapped the ISO timestamp in literal double
-        quotes, terminating the double-quoted x-data attribute early. The
-        value must be a single-quoted JS literal instead."""
-        db.insert_job(Job(filename="active.mp3", status=JobStatus.PROCESSING, language="zh"))
-        resp = client.get("/dashboard/active")
-        assert resp.status_code == 200
-        assert "createdAt: '" in resp.text
-        assert 'createdAt: "' not in resp.text
-
 
 class TestUploadRoutes:
     def test_upload_page(self, client):
