@@ -78,9 +78,10 @@ async def viewer_redirect():
     return RedirectResponse("/jobs", status_code=302)
 
 
-def _progress_context(job, redis, settings) -> dict:
+async def _progress_context(job, redis, settings) -> dict:
     """What ``_viewer_progress.html`` needs for an unfinished or failed job."""
-    reported = RedisProgressReporter.get_progress_batch(redis, [job.id]).get(job.id, {}).get("progress")
+    progress_data = await asyncio.to_thread(RedisProgressReporter.get_progress_batch, redis, [job.id])
+    reported = progress_data.get(job.id, {}).get("progress")
     progress = float(reported) if reported is not None else None
     return {"job": job, "progress": progress or 0.0, "track": progress_track(job, progress, settings)}
 
@@ -95,7 +96,7 @@ async def viewer_progress_fragment(
     if job is None or job.status == JobStatus.COMPLETED:
         return Response(status_code=200, headers={"HX-Refresh": "true"})
     return templates.TemplateResponse(
-        request=request, name="_viewer_progress.html", context=_progress_context(job, redis, settings)
+        request=request, name="_viewer_progress.html", context=await _progress_context(job, redis, settings)
     )
 
 
@@ -161,7 +162,7 @@ async def viewer_page(
             # An upload re-runs from its own audio, which retention may have
             # removed; a URL job downloads again (jobs.re_transcribe_job).
             "can_retranscribe": job is not None and (bool(job.source_url) or media_available),
-            **(_progress_context(job, redis, settings) if error == "not_completed" else {}),
+            **(await _progress_context(job, redis, settings) if error == "not_completed" else {}),
             **retranscribe_context(settings),
         },
     )

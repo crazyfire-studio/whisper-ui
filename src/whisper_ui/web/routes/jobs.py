@@ -54,9 +54,9 @@ def _group_jobs_by_batch(jobs: list[Job]) -> list[tuple[str, list[Job]]]:
     return list(groups.items())
 
 
-def _get_progress_data(redis, jobs: list[Job]) -> dict[str, dict[str, str]]:
+async def _get_progress_data(redis, jobs: list[Job]) -> dict[str, dict[str, str]]:
     active_ids = [job.id for job in jobs if job.status in (JobStatus.QUEUED, JobStatus.PROCESSING)]
-    return RedisProgressReporter.get_progress_batch(redis, active_ids)
+    return await asyncio.to_thread(RedisProgressReporter.get_progress_batch, redis, active_ids)
 
 
 def _build_media_available_map(filestore, jobs: list[Job]) -> dict[str, bool]:
@@ -74,9 +74,13 @@ def _build_media_available_map(filestore, jobs: list[Job]) -> dict[str, bool]:
     }
 
 
-def build_list_context(db: JobDatabase, redis, filestore, status: str, page: int, owner_id: int | None) -> dict:
+async def build_list_context(db: JobDatabase, redis, filestore, status: str, page: int, owner_id: int | None) -> dict:
     status_filter = status or None
-    total_count = db.count_jobs(status=status_filter, owner_id=owner_id)
+    # Chip counts ride along on every list render so the polled fragment can
+    # refresh the sticky-header badges out-of-band (_job_list.html); without
+    # this the header reads stale counts until a full page reload.
+    status_counts = db.get_status_counts(owner_id=owner_id)
+    total_count = status_counts.get(status_filter, 0) if status_filter else sum(status_counts.values())
     total_pages = max(1, math.ceil(total_count / DEFAULT_JOBS_PER_PAGE))
     page = max(0, page)
     page = min(page, total_pages - 1)
@@ -87,20 +91,15 @@ def build_list_context(db: JobDatabase, redis, filestore, status: str, page: int
     groups = _group_jobs_by_batch(jobs)
     batch_ids = {key for key, _ in groups if not key.startswith("_single:")}
     batch_info = db.get_batch_stats(batch_ids, owner_id=owner_id)
-    progress_data = _get_progress_data(redis, jobs)
+    progress_data = await _get_progress_data(redis, jobs)
     media_available_map = _build_media_available_map(filestore, jobs)
-    has_active = db.has_active_jobs(owner_id=owner_id)
-    # Chip counts ride along on every list render so the polled fragment can
-    # refresh the sticky-header badges out-of-band (_job_list.html); without
-    # this the header reads stale counts until a full page reload.
-    status_counts = db.get_status_counts(owner_id=owner_id)
 
     return {
         "groups": groups,
         "batch_info": batch_info,
         "progress_data": progress_data,
         "media_available_map": media_available_map,
-        "has_active": has_active,
+        "has_active": any(status_counts.get(s.value) for s in (JobStatus.QUEUED, JobStatus.PROCESSING)),
         "status": status,
         "page": page,
         "total_pages": total_pages,
@@ -122,7 +121,7 @@ async def jobs_page(
 ):
     status = normalize_status_filter(status)
     owner_id = owner_filter(user)
-    ctx = build_list_context(db, redis, filestore, status, page, owner_id)
+    ctx = await build_list_context(db, redis, filestore, status, page, owner_id)
     ctx["active_page"] = "jobs"
     # The re-transcribe dialog is on the full page only, not the /jobs/list fragment.
     ctx.update(retranscribe_context(settings))
@@ -143,7 +142,7 @@ async def jobs_list_fragment(
     # the poll does not keep re-requesting with a bogus filter (and the
     # wrapper's hx-get URL stays clean).
     status = normalize_status_filter(status)
-    ctx = build_list_context(db, redis, filestore, status, page, owner_filter(user))
+    ctx = await build_list_context(db, redis, filestore, status, page, owner_filter(user))
     # Fragment-only: lets _job_list.html emit the OOB chip-count spans (the
     # full page renders the chips itself — duplicating the ids there breaks
     # the OOB targeting).

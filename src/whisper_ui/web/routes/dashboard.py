@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, time, timedelta
 
 from fastapi import APIRouter, Request
@@ -35,13 +36,15 @@ def _lane(track) -> str:
     return "io" if reached is not None and reached.key in _IO_STAGES else "transcribe"
 
 
-def _active_context(db, redis, settings, owner_id: int | None) -> dict:
+async def _active_context(db, redis, settings, owner_id: int | None) -> dict:
     """Processing jobs split into lanes with their tracks, and the head of the queue."""
     processing = db.list_jobs_filtered(status=JobStatus.PROCESSING.value, limit=_RUNNING_SHOWN, owner_id=owner_id)
     queued = db.list_jobs_filtered(
         status=JobStatus.QUEUED.value, limit=_QUEUED_SHOWN, owner_id=owner_id, oldest_first=True
     )
-    progress_data = RedisProgressReporter.get_progress_batch(redis, [job.id for job in processing])
+    progress_data = await asyncio.to_thread(
+        RedisProgressReporter.get_progress_batch, redis, [job.id for job in processing]
+    )
     lanes: dict[str, list] = {"transcribe": [], "io": []}
     tracks = {}
     for job in processing:
@@ -105,7 +108,7 @@ async def dashboard_page(
             **_recent_context(db, owner_id),
             **composer_context(settings, mode),
             **_attention_context(db, owner_id),
-            **_active_context(db, redis, settings, owner_id),
+            **await _active_context(db, redis, settings, owner_id),
         },
     )
 
@@ -119,7 +122,7 @@ async def dashboard_active_fragment(
         request=request,
         name="_dashboard_active.html",
         context={
-            **_active_context(db, redis, settings, owner_id),
+            **await _active_context(db, redis, settings, owner_id),
             # The summary strip, the attention list and the recent list ride
             # along out of band, so a job that fails or finishes between polls
             # shows up everywhere at once.

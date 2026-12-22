@@ -234,7 +234,7 @@ async def admin_jobs_page(
     """Render the global jobs list (every owner, plus legacy NULL rows)."""
     status = normalize_status_filter(status)
     # owner_id=None → no owner filter; admin sees everything.
-    ctx = build_list_context(db, redis, filestore, status, page, owner_id=None)
+    ctx = await build_list_context(db, redis, filestore, status, page, owner_id=None)
     ctx["active_page"] = "admin_jobs"
     _add_admin_list_context(ctx, db)
     return templates.TemplateResponse(request=request, name="admin_jobs.html", context=ctx)
@@ -254,7 +254,7 @@ async def admin_jobs_list_fragment(
     no owner filter, so it stays in the ``/admin/jobs`` context (owner badges,
     admin filter/pagination URLs)."""
     status = normalize_status_filter(status)
-    ctx = build_list_context(db, redis, filestore, status, page, owner_id=None)
+    ctx = await build_list_context(db, redis, filestore, status, page, owner_id=None)
     _add_admin_list_context(ctx, db)
     # Fragment-only OOB chip-count spans — same contract as /jobs/list.
     ctx["oob_counts"] = True

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import re
 from unittest.mock import MagicMock, patch
 
@@ -573,6 +574,29 @@ class TestJobsRoutes:
 
         offloaded = re.findall(r"to_thread\(\s*db\.\w+", inspect.getsource(jobs_module))
         assert offloaded == [], f"DB calls must stay on the event loop, found offloaded: {offloaded}"
+
+    @pytest.mark.parametrize(
+        "path", ["/", "/dashboard/active", "/jobs", "/jobs/list", "/viewer/{id}", "/viewer/{id}/progress"]
+    )
+    def test_progress_is_read_off_the_event_loop(self, client, db, path):
+        """A Redis stall must hold up one request, not every request of the process."""
+        job = Job(filename="running.mp3", status=JobStatus.PROCESSING)
+        db.insert_job(job)
+        on_event_loop = []
+
+        def _get_progress_batch(_redis, _job_ids):
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                on_event_loop.append(False)
+            else:
+                on_event_loop.append(True)
+            return {}
+
+        with patch("whisper_ui.worker.progress.RedisProgressReporter.get_progress_batch", _get_progress_batch):
+            assert client.get(path.format(id=job.id)).status_code == 200
+
+        assert on_event_loop == [False]
 
     def test_jobs_page_empty(self, client):
         resp = client.get("/jobs")
