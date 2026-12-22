@@ -4,7 +4,8 @@ The upload route takes ``File()`` parameters, so Starlette parses the whole
 multipart body into spooled temporary files before the handler runs; the
 per-file ``MAX_UPLOAD_SIZE`` check in ``routes/upload.py`` only sees a file
 after every byte of the request has been written. Without a bound on the
-request itself, one POST can fill the frontend container's disk.
+request itself, one POST can fill the frontend container's disk. The sign-in
+forms are parsed the same way and need no account, so they are bounded too.
 
 This pure ASGI middleware refuses a declared ``Content-Length`` over the
 limit without reading the body, and counts the body as it streams so a

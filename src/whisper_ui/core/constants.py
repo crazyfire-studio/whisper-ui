@@ -47,6 +47,10 @@ UNDO_DELETE_SECONDS = 8
 # Settings require the request cap to fit one file at MAX_UPLOAD_SIZE plus it.
 MULTIPART_HEADROOM_BYTES = 1024 * 1024
 
+# Request cap for /login and /register, which anyone can post to. They carry a
+# username, a password and a return path.
+SIGN_IN_FORM_MAX_BYTES = 64 * 1024
+
 # Upper bound on ids per bulk job action (retry / delete / export). The UI
 # selects at most a page of jobs at a time, so this is far above any
 # legitimate selection — it only stops a hand-crafted request from tying up
