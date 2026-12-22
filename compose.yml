@@ -87,7 +87,10 @@ services:
       - "8080:8000"
     environment:
       !!merge <<: [*core-env, *timeout-env]
+      # Both are stored with each job when it is submitted, so the workers read
+      # them from the job and not from their own environment.
       WHISPER_MODEL: ${WHISPER_MODEL:-large-v3}
+      BATCH_SIZE: ${BATCH_SIZE:-4}
       # The frontend only needs to know whether a token exists (it enables
       # the diarization toggle) and never calls Hugging Face, so it gets a
       # placeholder instead of the token itself (least privilege).
@@ -217,10 +220,8 @@ services:
       # `WORKER_GPU_QUEUES=whisper:gpu default` and add the `io` profile so
       # a dedicated worker-io handles download / preprocess / llm_correction.
       WORKER_QUEUES: ${WORKER_GPU_QUEUES:-whisper:gpu whisper:io whisper:cpu whisper:llm default}
-      WHISPER_MODEL: ${WHISPER_MODEL:-large-v3}
       COMPUTE_TYPE: ${COMPUTE_TYPE:-int8_float16}
       DEVICE: cuda
-      BATCH_SIZE: ${BATCH_SIZE:-4}
       HF_TOKEN: ${HF_TOKEN:-}
       DIARIZE_HEARTBEAT_INTERVAL: ${DIARIZE_HEARTBEAT_INTERVAL:-30}
     volumes:
@@ -252,10 +253,8 @@ services:
       # single container when the CPU profile is used alone. Override with
       # `WORKER_CPU_QUEUES=whisper:cpu default` to specialise.
       WORKER_QUEUES: ${WORKER_CPU_QUEUES:-whisper:gpu whisper:io whisper:cpu whisper:llm default}
-      WHISPER_MODEL: ${WHISPER_MODEL:-base}
       COMPUTE_TYPE: ${COMPUTE_TYPE:-int8}
       DEVICE: cpu
-      BATCH_SIZE: ${BATCH_SIZE:-4}
       HF_TOKEN: ${HF_TOKEN:-}
       DIARIZE_HEARTBEAT_INTERVAL: ${DIARIZE_HEARTBEAT_INTERVAL:-30}
     volumes:
@@ -284,7 +283,6 @@ services:
     environment:
       !!merge <<: [*core-env, *timeout-env, *llm-env, *download-env, *gpu-lifecycle-env]
       WORKER_QUEUES: ${WORKER_ROCM_QUEUES:-whisper:gpu whisper:io whisper:cpu whisper:llm default}
-      WHISPER_MODEL: ${WHISPER_MODEL:-large-v3}
       DEVICE: rocm
       # CTranslate2 has no ROCm backend; transcribe via whisper.cpp (HIP).
       TRANSCRIBE_BACKEND: whispercpp

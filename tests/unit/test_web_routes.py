@@ -2162,29 +2162,73 @@ class TestUploadPost:
         """A disk write failure on one file degrades to a per-file skip (like
         the content/size checks), not a 500 that aborts the whole batch and
         strands the already-queued files."""
-        calls = {"n": 0}
-
-        async def _fake_stream(uploaded_file, dest, max_size):
-            calls["n"] += 1
-            if calls["n"] == 2:
-                raise OSError("disk full")
-            dest.write_bytes(b"ID3 fake audio")
-            return True
-
         files = [
             ("files", ("good.mp3", b"ID3 good audio", "audio/mpeg")),
-            ("files", ("bad.mp3", b"ID3 also audio", "audio/mpeg")),
+            # Longer than the 255 bytes a file name may have on common file systems.
+            ("files", ("a" * 300 + ".mp3", b"ID3 also audio", "audio/mpeg")),
+            ("files", ("good-too.mp3", b"ID3 good audio", "audio/mpeg")),
         ]
-        with (
-            patch("whisper_ui.web.routes.upload.enqueue_pipeline") as mock_enqueue,
-            patch("whisper_ui.web.routes.upload._stream_to_file", side_effect=_fake_stream),
-        ):
+        with patch("whisper_ui.web.routes.upload.enqueue_pipeline") as mock_enqueue:
             resp = self._upload(client, files=files)
 
         assert resp.status_code == 303  # success path, not a 500
-        assert mock_enqueue.call_count == 1
+        assert mock_enqueue.call_count == 2
         jobs = list_jobs(db)
-        assert len(jobs) == 1 and jobs[0].filename == "good.mp3"
+        assert {job.filename for job in jobs} == {"good.mp3", "good-too.mp3"}
+        # Retention finds directories through the job rows, so it would never reclaim one left here.
+        assert {path.name for path in app.state.settings.upload_dir.iterdir()} == {job.id for job in jobs}
+
+    def test_upload_goes_on_when_a_received_file_cannot_be_read(self, client, db):
+        """Large uploads are spooled to disk, so reading one back can fail too."""
+        from starlette.datastructures import UploadFile
+
+        real_read = UploadFile.read
+
+        async def _read(upload, size=-1):
+            if upload.filename == "bad.mp3":
+                raise OSError("I/O error")
+            return await real_read(upload, size)
+
+        files = [("files", (name, b"ID3 audio", "audio/mpeg")) for name in ("one.mp3", "bad.mp3", "two.mp3")]
+        with (
+            patch("whisper_ui.web.routes.upload.enqueue_pipeline"),
+            patch.object(UploadFile, "read", _read),
+        ):
+            assert self._upload(client, files=files).status_code == 303
+
+        assert {job.filename for job in list_jobs(db)} == {"one.mp3", "two.mp3"}
+
+    def test_upload_without_javascript_says_which_file_could_not_be_saved(self, client, filestore):
+        with patch.object(filestore, "prepare_upload_dir", side_effect=OSError("disk full")):
+            resp = self._upload(client)
+
+        page = client.get(resp.headers["location"])
+        assert ui_labels.UPLOAD_SAVE_FAILED.format(name="test.mp3") in page.text
+
+    def test_upload_goes_on_when_a_job_directory_cannot_be_created(self, client, db, filestore):
+        real_prepare, calls = filestore.prepare_upload_dir, []
+
+        def _prepare(job_id):
+            calls.append(job_id)
+            if len(calls) == 1:
+                raise OSError("disk full")
+            return real_prepare(job_id)
+
+        files = [("files", (name, b"ID3 audio", "audio/mpeg")) for name in ("first.mp3", "second.mp3")]
+        with (
+            patch("whisper_ui.web.routes.upload.enqueue_pipeline"),
+            patch.object(filestore, "prepare_upload_dir", side_effect=_prepare),
+        ):
+            assert self._upload(client, files=files).status_code == 303
+            assert [job.filename for job in list_jobs(db)] == ["second.mp3"]
+
+            calls.clear()
+            urls = "https://youtu.be/dQw4w9WgXcQ\nhttps://youtu.be/9bZkp7q19f0"
+            data = {"url": urls, "language": "zh", "model_name": "large-v3"}
+            resp = client.post("/upload/url", data=data, follow_redirects=False)
+
+        assert resp.status_code == 303
+        assert len([job for job in list_jobs(db) if job.source_url]) == 1
 
     def test_upload_clamps_diarization_and_llm_when_unavailable(self, client, db, app):
         # Force neither hf_token nor ollama_base_url, so both opt-in flags must
@@ -2275,15 +2319,13 @@ class TestUploadPost:
         # '&' in filename must be percent-encoded, not split the query string
         assert "evil%26limit%3D1.mp3" in location
 
-    def test_upload_too_large_cleans_up_partial_file(self, client, app, filestore):
+    def test_upload_too_large_leaves_no_directory_behind(self, client, app, filestore):
         app.state.settings = app.state.settings.model_copy(update={"max_upload_size": 5})
         files = [("files", ("big.mp3", b"x" * 10, "audio/mpeg"))]
         with patch("whisper_ui.web.routes.upload.enqueue_pipeline"):
             resp = self._upload(client, files=files)
         assert resp.status_code == 303
-        # Verify no partial files remain in upload dir
-        upload_files = list(filestore._upload_dir.rglob("big.mp3"))
-        assert upload_files == []
+        assert list(filestore._upload_dir.iterdir()) == []
 
     def test_upload_unsupported_format_redirects(self, client):
         files = [("files", ("document.pdf", b"fake pdf", "application/pdf"))]

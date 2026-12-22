@@ -106,12 +106,18 @@ class JobDatabase:
     retention sweep is the canonical example, see
     ``web/app.py:_run_retention_sweep``) must open its own
     short-lived ``JobDatabase`` instead of borrowing the shared one.
+
+    Each statement commits on its own (``isolation_level=None``). With the
+    implicit transactions of the default mode, a write that failed left its
+    transaction open, and the shared connection kept the write lock from
+    every other process. Statements that belong together need an explicit
+    ``BEGIN``, as in :meth:`upload_reclaim_lock`.
     """
 
     def __init__(self, db_path: Path) -> None:
         self._db_path = db_path
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
+        self._conn = sqlite3.connect(str(db_path), check_same_thread=False, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS}")

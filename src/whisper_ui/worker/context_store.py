@@ -236,6 +236,9 @@ class PipelineContextStore:
             return None
         return int(raw)
 
+    def refresh_ttl(self) -> None:
+        self._redis.expire(self._key, PIPELINE_STATE_TTL_SECONDS)
+
     def delete(self) -> None:
         """Drop the context hash. Called by the pipeline finalizer.
 
