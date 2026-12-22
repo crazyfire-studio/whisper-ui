@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import re
 from pathlib import Path
@@ -243,6 +244,22 @@ class TestApiGetJob:
         assert data["status"] == "completed"
         assert "result" in data
         assert data["result"]["language"] == "zh"
+
+    def test_progress_is_read_off_the_event_loop(self, anon_client, db, test_user):
+        """Same rule as the pages: a Redis stall must hold up one request, not all of them."""
+        raw_key = _create_api_key(db, test_user.id)
+        job = Job(status=JobStatus.PROCESSING, owner_id=test_user.id)
+        db.insert_job(job)
+
+        def _get_progress_batch(_redis, _job_ids):
+            with pytest.raises(RuntimeError, match="no running event loop"):
+                asyncio.get_running_loop()
+            return {job.id: {"progress": "0.5", "message": "working"}}
+
+        with patch("whisper_ui.worker.progress.RedisProgressReporter.get_progress_batch", _get_progress_batch):
+            resp = anon_client.get(f"/api/v1/jobs/{job.id}", headers={"Authorization": f"Bearer {raw_key}"})
+
+        assert resp.json()["progress"] == 0.5
 
     def test_get_completed_job_without_its_transcript(self, anon_client, db, test_user):
         raw_key = _create_api_key(db, test_user.id)

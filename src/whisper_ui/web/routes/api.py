@@ -130,9 +130,10 @@ async def api_get_job(
     }
 
     if job.status in (JobStatus.QUEUED, JobStatus.PROCESSING):
-        progress_data = RedisProgressReporter.get_progress_batch(redis, [job.id]).get(job.id, {})
-        response["progress"] = float(progress_data.get("progress", 0))
-        response["progress_message"] = progress_data.get("message", "")
+        progress_data = await asyncio.to_thread(RedisProgressReporter.get_progress_batch, redis, [job.id])
+        reported = progress_data.get(job.id, {})
+        response["progress"] = float(reported.get("progress", 0))
+        response["progress_message"] = reported.get("message", "")
 
     if job.status == JobStatus.FAILED:
         response["error"] = job.error

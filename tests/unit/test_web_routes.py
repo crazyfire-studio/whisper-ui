@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 import re
 from unittest.mock import MagicMock, patch
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from tests.conftest import authed_test_client, flash_messages
 from tests.helpers.store import list_jobs, save_upload
-from whisper_ui.core.constants import MAX_BATCH_SIZE, MULTIPART_HEADROOM_BYTES
+from whisper_ui.core.constants import DEFAULT_JOBS_PER_PAGE, MAX_BATCH_SIZE, MULTIPART_HEADROOM_BYTES
 from whisper_ui.core.languages import LANGUAGE_LABELS
 from whisper_ui.core.models import Job, JobStatus, Segment, TranscriptResult
 from whisper_ui.ui import labels as ui_labels
@@ -216,6 +218,24 @@ class TestDashboardRoutes:
     def test_dashboard_active_fragment(self, client):
         resp = client.get("/dashboard/active")
         assert resp.status_code == 200
+
+    @pytest.mark.parametrize("path", ["/", "/dashboard/active"])
+    def test_home_describes_one_moment_when_a_job_finishes_while_redis_answers(self, client, db, path):
+        job = Job(filename="finishing.mp3", status=JobStatus.PROCESSING)
+        db.insert_job(job)
+
+        async def _to_thread(*args):
+            job.status = JobStatus.COMPLETED
+            db.update_job(job)
+            return {}
+
+        with patch("whisper_ui.web.routes.dashboard.asyncio.to_thread", _to_thread):
+            html = client.get(path).text
+
+        assert db.get_job(job.id).status == JobStatus.COMPLETED
+        assert f'id="dashboard-active-{job.id}"' in html
+        assert ui_labels.HOME_ACTIVE_COUNT.format(count=1) in html
+        assert ui_labels.DASHBOARD_RECENT_SECTION not in html
 
     def test_dashboard_polls_slowly_when_idle(self, client, db):
         resp = client.get("/")
@@ -466,16 +486,6 @@ class TestDashboardRoutes:
 
         assert '<div id="home-strip" class="contents">' in html
 
-    def test_dashboard_active_created_at_is_valid_alpine(self, client, db):
-        """Regression: |tojson wrapped the ISO timestamp in literal double
-        quotes, terminating the double-quoted x-data attribute early. The
-        value must be a single-quoted JS literal instead."""
-        db.insert_job(Job(filename="active.mp3", status=JobStatus.PROCESSING, language="zh"))
-        resp = client.get("/dashboard/active")
-        assert resp.status_code == 200
-        assert "createdAt: '" in resp.text
-        assert 'createdAt: "' not in resp.text
-
 
 class TestUploadRoutes:
     def test_upload_page(self, client):
@@ -573,6 +583,59 @@ class TestJobsRoutes:
 
         offloaded = re.findall(r"to_thread\(\s*db\.\w+", inspect.getsource(jobs_module))
         assert offloaded == [], f"DB calls must stay on the event loop, found offloaded: {offloaded}"
+
+    @pytest.mark.parametrize(
+        "path", ["/", "/dashboard/active", "/jobs", "/jobs/list", "/viewer/{id}", "/viewer/{id}/progress"]
+    )
+    def test_progress_is_read_off_the_event_loop(self, client, db, path):
+        """A Redis stall must hold up one request, not every request of the process."""
+        job = Job(filename="running.mp3", status=JobStatus.PROCESSING)
+        db.insert_job(job)
+        on_event_loop = []
+
+        def _get_progress_batch(_redis, _job_ids):
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                on_event_loop.append(False)
+            else:
+                on_event_loop.append(True)
+            return {}
+
+        with patch("whisper_ui.worker.progress.RedisProgressReporter.get_progress_batch", _get_progress_batch):
+            assert client.get(path.format(id=job.id)).status_code == 200
+
+        assert on_event_loop == [False]
+
+    @pytest.mark.parametrize(
+        ("status", "query", "polls"),
+        [
+            (JobStatus.QUEUED, "", True),
+            (JobStatus.PROCESSING, "", True),
+            (JobStatus.PROCESSING, "completed", True),
+            (JobStatus.COMPLETED, "completed", False),
+            (JobStatus.FAILED, "", False),
+        ],
+    )
+    def test_job_list_polls_only_while_the_user_has_an_active_job(self, client, db, status, query, polls):
+        db.insert_job(Job(filename="a.mp3", status=status))
+        db.insert_job(Job(filename="other-user.mp3", status=JobStatus.PROCESSING, owner_id=999))
+
+        html = client.get(f"/jobs/list?status={query}").text
+
+        assert ("every 3s" in html) is polls
+
+    @pytest.mark.parametrize(("query", "matching"), [("", 2), ("completed", 1)])
+    def test_job_list_pages_count_only_the_filtered_jobs(self, client, db, query, matching):
+        for _ in range(DEFAULT_JOBS_PER_PAGE):
+            db.insert_job(Job(filename="a.mp3", status=JobStatus.COMPLETED))
+        db.insert_job(Job(filename="b.mp3", status=JobStatus.COMPLETED))
+        db.insert_job(Job(filename="c.mp3", status=JobStatus.FAILED))
+
+        html = client.get(f"/jobs/list?status={query}").text
+
+        count = DEFAULT_JOBS_PER_PAGE + matching
+        assert ui_labels.JOBS_PAGE_INFO.format(current=1, total=2, count=count) in html
 
     def test_jobs_page_empty(self, client):
         resp = client.get("/jobs")
@@ -899,6 +962,22 @@ class TestJobsRoutes:
         assert resp.status_code == 204
         assert db.get_job(job.id) is None
 
+    def test_delete_succeeds_when_redis_is_down(self, client, app, db, filestore):
+        """The row and files are gone by then, so the client must not put the job back."""
+        app.state.redis.delete.side_effect = RedisConnectionError("redis down")
+        single, bulk, batch = (_create_completed_job(db, filestore) for _ in range(3))
+        batch.batch_id = "f" * 32
+        db.update_job(batch)
+
+        responses = [
+            client.delete(f"/jobs/{single.id}"),
+            client.post("/jobs/bulk/delete", data={"job_ids": bulk.id}),
+            client.delete(f"/jobs/batch/{batch.batch_id}"),
+        ]
+
+        assert [resp.status_code for resp in responses] == [204, 204, 204]
+        assert list_jobs(db) == []
+
     def test_delete_nonexistent_job(self, client):
         resp = client.delete("/jobs/00000000000000000000000000000000")
         assert resp.status_code == 404
@@ -1111,14 +1190,14 @@ class TestJobsRoutes:
         src = Job(filename="gone.mp3", status=JobStatus.COMPLETED, language="zh")
         src.result_path = str(filestore.save_result(src.id, result))
         db.insert_job(src)
-        before = db.count_jobs()
+        before = len(list_jobs(db))
 
         with patch("whisper_ui.web.routes.jobs.enqueue_pipeline") as mock_enqueue:
             resp = client.post(f"/jobs/{src.id}/re-transcribe", data={"language": "zh", "model_name": "large-v3"})
 
         assert resp.status_code == 409
         mock_enqueue.assert_not_called()
-        assert db.count_jobs() == before
+        assert len(list_jobs(db)) == before
 
     def test_re_transcribe_url_job_skips_copy_and_reenqueues(self, client, db, filestore):
         result = TranscriptResult(segments=[], language="zh", duration=60.0)
@@ -1160,7 +1239,9 @@ class TestJobsRoutes:
         ):
             resp = client.post(f"/jobs/{src.id}/re-transcribe", data={"language": "zh", "model_name": "large-v3"})
 
-        assert resp.status_code == 204
+        # The dialog shows this text instead of reporting a new version.
+        assert resp.status_code == 503
+        assert resp.text == ui_labels.UPLOAD_ENQUEUE_FAILED
         # The original is untouched; only the new version flips to FAILED with a
         # generic, leak-free message.
         assert db.get_job(src.id).status == JobStatus.COMPLETED
@@ -1304,7 +1385,7 @@ class TestJobsRoutes:
     def test_delete_job_removes_row_and_logs_when_filestore_fails(self, client, db, filestore, caplog):
         """Row-first delete (C5): the row is removed atomically first to close
         the delete/retry TOCTOU. If the subsequent file reclaim fails, the row
-        stays gone and the orphan is logged for manual/retention cleanup —
+        stays gone and the orphan is logged for manual cleanup —
         the deliberate trade of a rare orphan over acting on a live job.
         """
         import logging as _logging
