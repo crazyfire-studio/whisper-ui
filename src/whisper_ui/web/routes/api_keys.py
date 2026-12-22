@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from whisper_ui.web.api_auth import API_KEY_PREFIX, generate_api_key, hash_api_key, key_prefix
@@ -54,12 +54,16 @@ async def api_keys_create(request: Request, db: DbDep, user: CurrentUserDep, nam
     hashed = hash_api_key(raw_key)
     pfx = key_prefix(raw_key)
 
-    db.conn.execute(
+    # The session was checked before the form arrived. A password reset or a
+    # deactivation since then must not leave a new key behind.
+    created = db.conn.execute(
         "INSERT INTO api_keys (user_id, key_hash, prefix, name, is_active, created_at) "
-        "VALUES (?, ?, ?, ?, 1, datetime('now'))",
-        (user.id, hashed, pfx, key_name),
-    )
+        "SELECT id, ?, ?, ?, 1, datetime('now') FROM users WHERE id = ? AND is_active = 1 AND session_version = ?",
+        (hashed, pfx, key_name, user.id, request.session["sv"]),
+    ).rowcount
     db.conn.commit()
+    if not created:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
 
     logger.info("api key created via web: user_id=%s name=%r", user.id, key_name)
 
