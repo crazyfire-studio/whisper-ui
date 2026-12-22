@@ -239,7 +239,9 @@ class DownloadStage:
         if on_progress:
             on_progress(1.0, DOWNLOAD_DONE)
 
-        context["input_path"] = str(downloaded)
+        # FileStore.get_source_media_path finds a job's download by this name.
+        media_path = downloaded.replace(download_dir / f"video{downloaded.suffix.lower()}")
+        context["input_path"] = str(media_path)
         context["video_title"] = downloaded.stem
         return context
 
