@@ -152,12 +152,10 @@
 <script src="{{ url_for('static', path='transcript.js') }}"></script>
 <script nonce="{{ csp_nonce }}">
 window.viewerData = function(segmentCount, searchTexts, liveSearch) {
-  return Object.assign(window.transcriptSearch(searchTexts, liveSearch), {
+  var following = function() { return Alpine.store('viewer').follow; };
+  return Object.assign(window.transcriptSearch(searchTexts, liveSearch), window.transcriptPlayback(following), {
     activeIndex: 0,
     shortcutsOpen: false,
-    currentSegIdx: -1,
-    _segments: [],
-    _lastScrollTime: 0,
     init() {
       // Hiding or showing a speaker changes which lines can match.
       this.$watch('$store.viewer.hidden', () => { if (this.applied) this.applySearch(); });
@@ -184,51 +182,6 @@ window.viewerData = function(segmentCount, searchTexts, liveSearch) {
       if (text) {
         window.whisperCopy(text);
       }
-    },
-    initPlayer() {
-      var player = document.getElementById('media-player');
-      if (!player) return;
-      var segs = Array.from(document.querySelectorAll('.segment[data-start]'));
-      this._segments = segs.map(function(el) {
-        return { start: parseFloat(el.dataset.start), end: parseFloat(el.dataset.end) };
-      });
-      var self = this;
-      player.addEventListener('timeupdate', function() { self._onTimeUpdate(player.currentTime); });
-    },
-    _onTimeUpdate(t) {
-      var segs = this._segments;
-      var idx = -1;
-      var lo = 0, hi = segs.length - 1;
-      while (lo <= hi) {
-        var mid = (lo + hi) >> 1;
-        if (segs[mid].start <= t) { idx = mid; lo = mid + 1; }
-        else { hi = mid - 1; }
-      }
-      if (idx >= 0 && t > segs[idx].end) idx = -1;
-      if (idx === this.currentSegIdx) return;
-      this.currentSegIdx = idx;
-      if (idx < 0 || !Alpine.store('viewer').follow) return;
-      var now = Date.now();
-      if (now - this._lastScrollTime < 1000) return;
-      this._lastScrollTime = now;
-      var el = document.querySelector('[data-seg-idx="' + idx + '"]');
-      if (el && el.offsetParent !== null) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    },
-    seekTo(time) {
-      var player = document.getElementById('media-player');
-      if (!player) return;
-      player.currentTime = time;
-      player.play();
-    },
-    togglePlayPause() {
-      var player = document.getElementById('media-player');
-      if (!player) return;
-      if (player.paused) player.play(); else player.pause();
-    },
-    seekDelta(delta) {
-      var player = document.getElementById('media-player');
-      if (!player) return;
-      player.currentTime = Math.max(0, player.currentTime + delta);
     }
   });
 };
