@@ -615,8 +615,10 @@ class TestGoogleDriveDownload:
             with patch.dict("sys.modules", {"gdown": mock_gdown}):
                 result = DownloadStage().execute(dict(context))
 
-            assert filestore.get_source_media_path(download_dir.name) == Path(result["input_path"])
-            assert Path(result["input_path"]).suffix == Path(name).suffix
+            media_path = download_dir / f"video{Path(name).suffix}"
+            assert result["input_path"] == str(media_path)
+            assert list(download_dir.glob("video.*")) == [media_path]
+            assert filestore.get_source_media_path(download_dir.name) == media_path
 
     def test_gdrive_progress_callback(self, context, download_dir):
         def mock_download(url, output, **kwargs):
