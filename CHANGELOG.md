@@ -7,6 +7,85 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-22
+
+A REST API for scripts and agents, and `breeze-asr-25`, a model trained on
+Taiwanese Mandarin mixed with English, as the default for Chinese and English.
+A whole-project review also fixed jobs that could stay in progress for hours,
+a failed registration that blocked every database write, and uploads that were
+stored before the sender was authenticated.
+
+### Deploy notes
+
+- The default model changes from `large-v3` to `breeze-asr-25`. The first job
+  on each worker downloads it, about 3.1 GB. Set `WHISPER_MODEL=large-v3` to
+  keep the previous default; CPU deployments should set `WHISPER_MODEL=base`
+  (#337).
+- `BATCH_SIZE` now takes effect. If `.env` sets it, new jobs use that value,
+  which also changes GPU memory use (#341).
+- The database gets an `api_keys` table on first start. No other `.env` change.
+- Let running jobs finish, then recreate the frontend and every worker
+  together.
+
+### Added
+
+- `POST /api/v1/transcribe` and `GET /api/v1/jobs/{job_id}` submit a file and
+  return its status and transcript. Users create and revoke their keys on the
+  API keys page (#331).
+- The `breeze-asr-25` model. It covers Chinese and English; a job in another
+  language, or with auto-detect, runs on `large-v3` and records that (#337).
+
+### Changed
+
+- The home page no longer estimates the remaining time. It counted time in the
+  queue as processing time and could be off by hours (#340).
+- Worker dependencies: ctranslate2 4.9.4, transformers 5.27.1, pyannote.audio
+  4.2.0, pandas 3.1.2, huggingface-hub 2.8.0 (#332).
+- FastAPI 0.168.3 (#334, #352); RQ 3.1.0, redis 8.2.1, prometheus-client
+  0.27.0, Pydantic Settings 2.16.4 and PyYAML 6.0.5 (#338); yt-dlp 2026.12.12
+  and yt-dlp-ejs 0.9.0 (#336, #351).
+
+### Fixed
+
+- Registering or creating a user name that exists no longer keeps the
+  database's write lock. Until the web process wrote again, workers could not
+  save progress or results and failed with "database is locked" (#345).
+- A job that fails and is retried keeps its new attempt: neither a second
+  failing stage, a late enqueue error nor the stale check can end it or leave
+  it in progress until the stale timeout (#339, #353).
+- When Redis fails while a pipeline is being queued, the stages already in the
+  queue are cancelled. A job that waits behind a long backlog keeps its input
+  (#339).
+- A stalled Redis no longer freezes every page while progress is read (#340).
+- A delete that succeeded while Redis was down is no longer reported as failed,
+  and a re-transcribe that could not be queued is no longer reported as started
+  (#340).
+- Google Drive jobs have a player. Jobs that finished before this version still
+  have none (#341).
+- One file that cannot be read or saved no longer fails the whole upload, and an
+  upload that fails leaves no directory behind (#341).
+- An LLM correction that repeats an index is rejected instead of overwriting
+  text (#341).
+- The copy shortcut copies the line that is playing, clicked or searched for,
+  instead of the first one (#342).
+
+### Security
+
+- Requests to `/api/v1/` are refused before their body is read, and the sign-in
+  forms accept at most 64 KB. Without signing in, anyone could fill the disk of
+  the frontend container; the sign-in forms allowed this in 3.2.0 too (#354).
+- A password reset also revokes the user's API keys (#354).
+- filelock 4.7.0 clears 30 advisories, and transformers 5.27.1 clears
+  CVE-2026-145808 (#332, #344).
+
+### Development
+
+- A pull request builds the worker images only when it can affect them (#343).
+- Dependabot updates yt-dlp and yt-dlp-ejs in one pull request (#336).
+- CONTRIBUTING.md explains which tests to run and how to run the ones that need
+  Redis (#343).
+- jdx/mise-action 5.6.2 (#328, #350).
+
 ## [3.2.0] - 2026-12-03
 
 A redesigned interface: the home page becomes the place to start a
@@ -1384,7 +1463,8 @@ Error` JSON body while logging the full traceback, so an
   classification, missing-job handling) are now covered by unit tests
   in `test_pipeline_dispatcher.py` and `test_stage_tasks.py`.
 
-[Unreleased]: https://github.com/crazyfire-studio/whisper-ui/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/crazyfire-studio/whisper-ui/compare/v3.3.0...HEAD
+[3.3.0]: https://github.com/crazyfire-studio/whisper-ui/releases/tag/v3.3.0
 [3.2.0]: https://github.com/crazyfire-studio/whisper-ui/releases/tag/v3.2.0
 [3.1.2]: https://github.com/crazyfire-studio/whisper-ui/releases/tag/v3.1.2
 [3.1.1]: https://github.com/crazyfire-studio/whisper-ui/releases/tag/v3.1.1
