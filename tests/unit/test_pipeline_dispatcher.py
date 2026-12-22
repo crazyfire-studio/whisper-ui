@@ -1421,6 +1421,39 @@ def test_late_enqueue_error_leaves_a_retry_alone(monkeypatch, tmp_path):
     assert stopped == []
 
 
+def test_late_enqueue_error_cancels_a_parallel_stage_that_was_not_recorded(monkeypatch, tmp_path):
+    """Diarize is in the queue, but the failing transcribe stage cannot know."""
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    redis = fakeredis.FakeRedis()
+    settings, filestore = _build_settings(ollama=""), _build_filestore(tmp_path)
+    job = Job(
+        id="job-parallel",
+        filename="m.mp3",
+        filepath=str(tmp_path / "m.mp3"),
+        status=JobStatus.PROCESSING,
+        enable_diarization=True,
+    )
+    _, builder = _build_completion_runtime(redis, job, tmp_path)
+    monkeypatch.setattr(pd, "build_worker_runtime", builder)
+    real_record = pd._record_subjob
+    unrecorded = []
+
+    def _record(redis, parent_job_id, generation, sub_job_id):
+        sub = RQJob.fetch(sub_job_id, connection=redis)
+        if sub.meta["stage"] != "run_diarize":
+            return real_record(redis, parent_job_id, generation, sub_job_id)
+        unrecorded.append(sub)
+        failing = _by_stage(_load_subjobs(redis, job.id))["run_transcribe_align"]
+        pd.finalize_failure(failing, redis, RuntimeError, RuntimeError("boom"), None)
+        raise ConnectionError("redis went away")
+
+    monkeypatch.setattr(pd, "_record_subjob", _record)
+
+    assert enqueue_pipeline(job, redis=redis, settings=settings, filestore=filestore) is None
+    assert [sub.get_status() for sub in unrecorded] == [RQJobStatus.CANCELED]
+
+
 def test_stale_finalize_success_short_circuits_after_retry(monkeypatch, tmp_path):
     """Symmetric regression for R2-1: a stale attempt-1 success callback
     must not flip attempt 2's Job row to COMPLETED or persist a stale

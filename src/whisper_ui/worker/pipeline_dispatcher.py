@@ -196,13 +196,13 @@ def _abandon_enqueue(redis: Redis, parent_job_id: str, generation: int, enqueued
     Best effort: Redis is the likely reason the enqueue failed.
     """
     try:
-        # Without the claim, a stop could kill the callback that has it. What was
-        # enqueued since then waits on the failed stage and never starts.
-        if not _claim_attempt(redis, parent_job_id, generation):
-            return False
-        cancel_remaining_subjobs(redis, [sub.id for sub in enqueued])
-        PipelineContextStore(redis, parent_job_id).delete()
-        return True
+        claimed = _claim_attempt(redis, parent_job_id, generation)
+        # Also without the claim: a stage parallel to the failed one can be in
+        # the queue without having been recorded for the callback to cancel.
+        cancel_remaining_subjobs(redis, [sub.id for sub in enqueued], leave_started=not claimed)
+        if claimed:
+            PipelineContextStore(redis, parent_job_id).delete()
+        return claimed
     except Exception:
         logger.warning("Could not stop the partial pipeline of job %s", parent_job_id, exc_info=True)
         return True
@@ -735,9 +735,7 @@ def finalize_failure(rq_job, connection, _exc_type, exc_value, _traceback) -> No
                 _bump_generation(runtime.redis, parent_job_id)
             else:
                 claimed = _claim_attempt(runtime.redis, parent_job_id, meta_generation)
-                # Only with the claim: RQ still reports a stage as started while
-                # its failure callback runs, so a stop would kill the callback
-                # that has the claim before it writes FAILED.
+                # Only with the claim, see ``leave_started``.
                 if claimed:
                     cancel_remaining_subjobs(
                         runtime.redis,

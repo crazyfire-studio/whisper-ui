@@ -134,8 +134,14 @@ def cancel_remaining_subjobs(
     sibling_ids: list[str],
     *,
     exclude: str | None = None,
+    leave_started: bool = False,
 ) -> None:
     """Stop every sub-job in ``sibling_ids`` except the one named ``exclude``.
+
+    ``leave_started`` spares the ones RQ reports as started, for a caller that
+    does not have the claim on the attempt: RQ still says so while a failure
+    callback runs, and a stop would kill the callback that has the claim before
+    it writes FAILED.
 
     The caller is responsible for scoping ``sibling_ids`` to the current
     generation so stale callbacks cannot reach a fresh retry's sub-jobs.
@@ -181,6 +187,8 @@ def cancel_remaining_subjobs(
         # names the worker that ran it, and RQ 3 logs "Not working on job ...,
         # command ignored" at WARNING when that worker gets the command.
         if sub.get_status(refresh=False) == RQJobStatus.STARTED:
+            if leave_started:
+                continue
             try:
                 send_stop_job_command(redis, sub_id)
             except Exception:
