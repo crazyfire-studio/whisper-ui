@@ -119,6 +119,32 @@ def _bump_generation(redis: Redis, parent_job_id: str) -> int:
     return int(new_gen)
 
 
+# Advance the generation counter, but only while it still names the attempt in
+# ARGV[1]. ARGV[2] is the TTL. A missing counter (expired) can be claimed, once:
+# it is written from ARGV[1], because INCR would start again at 1.
+_CLAIM_ATTEMPT_LUA = """
+local current = tonumber(redis.call('GET', KEYS[1]))
+if current and current ~= tonumber(ARGV[1]) then
+  return 0
+end
+redis.call('SET', KEYS[1], string.format('%d', ARGV[1] + 1), 'EX', ARGV[2])
+return 1
+"""
+
+
+def _claim_attempt(redis: Redis, parent_job_id: str, generation: int) -> bool:
+    """End attempt ``generation``; return False when it had already ended.
+
+    Two failing stages, or a failing stage and an enqueue error, can both
+    decide to fail the job. Only the one that gets True may delete the shared
+    state and write FAILED: once FAILED is written the user can retry, and the
+    other would hit the new attempt. Moving the counter also makes the gated
+    writes of a stage that is still running fail.
+    """
+    claimed = redis.eval(_CLAIM_ATTEMPT_LUA, 1, _generation_key(parent_job_id), generation, PIPELINE_STATE_TTL_SECONDS)
+    return int(claimed) == 1
+
+
 def _current_generation(redis: Redis, parent_job_id: str) -> int | None:
     """Return the generation counter for ``parent_job_id``, or None when
     no attempt has ever been enqueued (or the counter has expired).
@@ -145,20 +171,41 @@ def _clear_subjob_set(redis: Redis, parent_job_id: str, generation: int) -> None
 
 
 def _refresh_pipeline_state_ttl(redis: Redis, parent_job_id: str) -> None:
-    """Re-arm the TTL on a live pipeline's generation and subjobs keys.
+    """Re-arm the TTL on a live pipeline's generation, subjobs and context keys.
 
     A spared stale candidate has already been PROCESSING longer than the
     stale threshold; behind a deep enough backlog its state keys could
     outlive PIPELINE_STATE_TTL_SECONDS and expire, after which the next
     liveness probe would misread the still-queued pipeline as dead and reap
-    it. Refreshing on every spare keeps the keys alive exactly as long as
-    the job is.
+    it, or the remaining stages would run without their input. Refreshing on
+    every spare keeps the keys alive exactly as long as the job is.
     """
     generation = _current_generation(redis, parent_job_id)
     if generation is None:
         return
     redis.expire(_generation_key(parent_job_id), PIPELINE_STATE_TTL_SECONDS)
     redis.expire(_subjobs_key(parent_job_id, generation), PIPELINE_STATE_TTL_SECONDS)
+    PipelineContextStore(redis, parent_job_id).refresh_ttl()
+
+
+def _abandon_enqueue(redis: Redis, parent_job_id: str, generation: int, enqueued: list[RQJob]) -> bool:
+    """Stop the sub-jobs of a pipeline that could not be enqueued completely.
+
+    Returns False when the attempt had already ended: one of its stages failed
+    and the callback recorded that, so the job may be on a new attempt by now.
+    Best effort: Redis is the likely reason the enqueue failed.
+    """
+    try:
+        claimed = _claim_attempt(redis, parent_job_id, generation)
+        # Also without the claim: a stage parallel to the failed one can be in
+        # the queue without having been recorded for the callback to cancel.
+        cancel_remaining_subjobs(redis, [sub.id for sub in enqueued], leave_started=not claimed)
+        if claimed:
+            PipelineContextStore(redis, parent_job_id).delete()
+        return claimed
+    except Exception:
+        logger.warning("Could not stop the partial pipeline of job %s", parent_job_id, exc_info=True)
+        return True
 
 
 def adjust_subjob_timeouts(
@@ -170,14 +217,12 @@ def adjust_subjob_timeouts(
 ) -> None:
     """Resize the death-penalty of not-yet-started, duration-scaled sub-jobs.
 
-    URL jobs are enqueued before their media is downloaded, so
-    :func:`enqueue_pipeline` sizes every sub-job's ``job_timeout`` from a
-    ``None`` duration and they all fall back to ``job_timeout_default``. Once
-    preprocess has probed the real duration, this re-applies
-    :func:`calculate_job_timeout` to the still-deferred GPU stages
-    (transcribe/align, diarize), giving a URL job the same duration-scaled
-    death-penalty a file upload already gets at enqueue time. No-op when the
-    duration is unknown, so a failed probe simply keeps the default.
+    A newly uploaded or downloaded file is enqueued without a duration, so its
+    sub-jobs start with ``job_timeout_default``; a job that already has a
+    duration, from an earlier transcription, uses it. Once preprocess has probed the duration, this
+    re-applies :func:`calculate_job_timeout` to the still-deferred GPU stages
+    (transcribe/align, diarize). No-op when the duration is unknown, so a
+    failed probe simply keeps the default.
 
     Safe against the retry race: those stages ``depends_on`` preprocess, so
     while this runs inside the preprocess task they are still DEFERRED and
@@ -246,7 +291,7 @@ def enqueue_pipeline(
     redis: Redis,
     settings: Settings,
     filestore: FileStore,
-) -> str:
+) -> str | None:
     """Build and enqueue the RQ DAG for ``job``.
 
     The DAG shape depends on three flags that come from the Job record and
@@ -258,13 +303,10 @@ def enqueue_pipeline(
       an llm_correction sub-job after postprocess
 
     Returns the id of the last sub-job in the chain, so callers can attach
-    monitoring to the tail of the pipeline if they want to.
+    monitoring to the tail of the pipeline if they want to. Returns None when
+    a stage failed before the rest was enqueued: its callback writes the job's
+    status then, not the caller.
     """
-    queues = {
-        name: Queue(name=name, connection=redis)
-        for name in (WORKER_QUEUE_IO, WORKER_QUEUE_GPU, WORKER_QUEUE_CPU, WORKER_QUEUE_LLM)
-    }
-
     initial_context: dict = {
         "language": job.language,
         "batch_size": settings.batch_size,
@@ -310,6 +352,22 @@ def enqueue_pipeline(
     # This is what keeps a stale attempt 1 callback from cancelling attempt
     # 2's live sub-jobs.
 
+    enqueued: list[RQJob] = []
+    try:
+        return _enqueue_dag(job, redis, settings, generation, enqueued)
+    except Exception:
+        if _abandon_enqueue(redis, job.id, generation, enqueued):
+            raise
+        logger.warning("Enqueue of job %s failed after attempt %d had ended", job.id, generation, exc_info=True)
+        return None
+
+
+def _enqueue_dag(job: Job, redis: Redis, settings: Settings, generation: int, enqueued: list[RQJob]) -> str:
+    """Enqueue every stage of the attempt, adding each to ``enqueued`` as it goes."""
+    queues = {
+        name: Queue(name=name, connection=redis)
+        for name in (WORKER_QUEUE_IO, WORKER_QUEUE_GPU, WORKER_QUEUE_CPU, WORKER_QUEUE_LLM)
+    }
     timeout = calculate_job_timeout(job.duration, settings)
     success_cb = Callback("whisper_ui.worker.pipeline_dispatcher.finalize_success")
     failure_cb = Callback("whisper_ui.worker.pipeline_dispatcher.finalize_failure")
@@ -319,8 +377,6 @@ def enqueue_pipeline(
     meta = {"parent_job_id": job.id, "generation": generation}
 
     llm_active = is_llm_active(job, settings)
-
-    enqueued: list[RQJob] = []
 
     def _enqueue(func, *, depends_on=None, is_final: bool) -> RQJob:
         queue_name = _STAGE_QUEUES[func.__name__]
@@ -419,64 +475,67 @@ def _persist_completion(
     (``llm_correction``) that failed after the transcript was already
     produced. Keeping the persist + cleanup in one place means the success
     path and the optional-stage-salvage path cannot drift on what they save
-    or clear. The ``finally`` mirrors ``finalize_success``'s original
-    cleanup: delete the preprocessed WAV, drop the Redis context hash, and
-    clear the per-generation sub-job tracking set.
+    or clear.
     """
-    reporter = runtime.reporter
     try:
-        try:
-            _apply_filename_from_video_title(job, context)
-            result_path = runtime.filestore.save_result(job.id, transcript_result)
+        _apply_filename_from_video_title(job, context)
+        result_path = runtime.filestore.save_result(job.id, transcript_result)
 
-            job.status = JobStatus.COMPLETED
-            job.progress = 1.0
-            job.progress_message = progress_message
-            job.result_path = str(result_path)
-            job.duration = transcript_result.duration
-            # Unconditional: a retry that completes cleanly must clear any
-            # stale warning persisted by a previous degenerate attempt.
-            job.quality_warning = context.get("quality_warning")
-            runtime.db.update_job(job)
-        except Exception:
-            # Persisting the finished transcript failed (e.g. disk full writing
-            # the result file, or a DB error). Never leave the parent stuck in
-            # PROCESSING: mark it FAILED so the UI and the stale reaper reflect
-            # reality. We only reach here while the durable DB status is still
-            # pre-COMPLETED, so this can never demote an already-COMPLETED job.
-            # If the DB write itself is what failed, mark_failed re-raises and
-            # the liveness-based stale reaper is the backstop — nothing at this
-            # layer can persist a status while the DB is unavailable.
-            # The raw exception stays in the log above and out of job.error:
-            # an OSError from this path carries the internal result-file path,
-            # and job.error is rendered to the user in _job_card.html. This is
-            # the policy format_failure_message already states for the RQ
-            # failure path; this site was the one exception to it.
-            logger.exception("Failed to persist completion for job %s; marking FAILED", job.id)
-            mark_failed(job, runtime.db, reporter, RESULT_PERSIST_FAILED)
-            return
-        # The DB durably says COMPLETED now; the Redis terminal write is
-        # best-effort. Swallow its errors (log only) so a Redis hiccup can
-        # neither raise out of the callback nor demote a job the DB already
-        # completed.
-        try:
-            reporter.complete(str(result_path))
-        except Exception:
-            logger.exception("reporter.complete failed for job %s (already COMPLETED in DB)", job.id)
-        logger.info("Job %s completed successfully via DAG pipeline", job.id)
-    finally:
-        # Best-effort housekeeping: by now the DB already records the terminal
-        # status (COMPLETED here, or FAILED via mark_failed above) and the
-        # Redis keys have a TTL backstop. A cleanup failure must neither
-        # surface as an RQ callback error on the success path nor mask a
-        # re-raised mark_failed exception on the failure path, so swallow it.
-        try:
-            cleanup_preprocessed_audio(context)
-            ctx_store.delete()
-            if meta_generation is not None:
-                _clear_subjob_set(runtime.redis, job.id, meta_generation)
-        except Exception:
-            logger.warning("Best-effort cleanup failed for job %s", job.id, exc_info=True)
+        job.status = JobStatus.COMPLETED
+        job.progress = 1.0
+        job.progress_message = progress_message
+        job.result_path = str(result_path)
+        job.duration = transcript_result.duration
+        # Unconditional: a retry that completes cleanly must clear any
+        # stale warning persisted by a previous degenerate attempt.
+        job.quality_warning = context.get("quality_warning")
+        runtime.db.update_job(job)
+    except Exception:
+        # Persisting the finished transcript failed (e.g. disk full writing
+        # the result file, or a DB error). Never leave the parent stuck in
+        # PROCESSING. We only reach here while the durable DB status is still
+        # pre-COMPLETED, so this can never demote an already-COMPLETED job.
+        # If the DB write itself is what failed, mark_failed re-raises and
+        # the liveness-based stale reaper is the backstop.
+        # The raw exception stays in the log: an OSError from this path
+        # carries the internal result-file path, and job.error is shown to
+        # the user.
+        logger.exception("Failed to persist completion for job %s; marking FAILED", job.id)
+        runtime.reporter.fail(RESULT_PERSIST_FAILED)
+        _discard_attempt_state(runtime, job.id, context, ctx_store, meta_generation)
+        mark_failed(job, runtime.db, RESULT_PERSIST_FAILED)
+        return
+    # The DB durably says COMPLETED now; the Redis terminal write is
+    # best-effort. Swallow its errors (log only) so a Redis hiccup can
+    # neither raise out of the callback nor demote a job the DB already
+    # completed.
+    try:
+        runtime.reporter.complete(str(result_path))
+    except Exception:
+        logger.exception("reporter.complete failed for job %s (already COMPLETED in DB)", job.id)
+    _discard_attempt_state(runtime, job.id, context, ctx_store, meta_generation)
+    logger.info("Job %s completed successfully via DAG pipeline", job.id)
+
+
+def _discard_attempt_state(
+    runtime,
+    parent_job_id: str,
+    context: dict,
+    ctx_store: PipelineContextStore,
+    meta_generation: int | None,
+) -> None:
+    """Remove what the finished attempt left in Redis and on disk.
+
+    Best effort: the Redis keys have a TTL backstop, and an error here must not
+    keep the caller from recording the terminal status.
+    """
+    try:
+        cleanup_preprocessed_audio(context)
+        ctx_store.delete()
+        if meta_generation is not None:
+            _clear_subjob_set(runtime.redis, parent_job_id, meta_generation)
+    except Exception:
+        logger.warning("Best-effort cleanup failed for job %s", parent_job_id, exc_info=True)
 
 
 def _is_llm_correction_subjob(rq_job) -> bool:
@@ -557,10 +616,9 @@ def finalize_success(rq_job, connection, _result) -> None:
         transcript_result = context.get("transcript_result")
         if transcript_result is None:
             logger.error("finalize_success for job %s: no transcript_result in context", parent_job_id)
-            mark_failed(job, runtime.db, reporter, "transcript_result missing")
-            ctx_store.delete()
-            if meta_generation is not None:
-                _clear_subjob_set(runtime.redis, parent_job_id, meta_generation)
+            reporter.fail("transcript_result missing")
+            _discard_attempt_state(runtime, job.id, context, ctx_store, meta_generation)
+            mark_failed(job, runtime.db, "transcript_result missing")
             return
 
         _persist_completion(runtime, job, context, ctx_store, transcript_result, meta_generation)
@@ -666,25 +724,30 @@ def finalize_failure(rq_job, connection, _exc_type, exc_value, _traceback) -> No
             )
             return
 
+        # Stays True when Redis fails below: the job must not be left in progress.
+        claimed = True
         try:
-            if meta_generation is not None:
-                cancel_remaining_subjobs(
-                    runtime.redis,
-                    _load_subjob_ids(runtime.redis, parent_job_id, meta_generation),
-                    exclude=rq_job.id,
-                )
-            mark_failed(job, runtime.db, reporter, error_msg)
-            # FAILED is terminal for this attempt: bump the generation so a
-            # zombie sibling that survives the best-effort cancel above (a
-            # SimpleWorker stage cannot be stopped mid-run) has its gated
-            # writes rejected instead of resurrecting the context/progress
-            # keys deleted below as orphans.
-            _bump_generation(runtime.redis, parent_job_id)
+            # Before the claim: this write is gated on the attempt's generation.
+            reporter.fail(error_msg)
+            # A SimpleWorker stage cannot be stopped mid-run, so a sibling can
+            # survive the cancel below; the claim also fences off its writes.
+            if meta_generation is None:
+                _bump_generation(runtime.redis, parent_job_id)
+            else:
+                claimed = _claim_attempt(runtime.redis, parent_job_id, meta_generation)
+                # Only with the claim, see ``leave_started``.
+                if claimed:
+                    cancel_remaining_subjobs(
+                        runtime.redis,
+                        _load_subjob_ids(runtime.redis, parent_job_id, meta_generation),
+                        exclude=rq_job.id,
+                    )
         finally:
-            cleanup_preprocessed_audio(context)
-            ctx_store.delete()
-            if meta_generation is not None:
-                _clear_subjob_set(runtime.redis, parent_job_id, meta_generation)
+            if claimed:
+                _discard_attempt_state(runtime, parent_job_id, context, ctx_store, meta_generation)
+                mark_failed(job, runtime.db, error_msg)
+            else:
+                logger.info("Attempt %s of job %s had already ended", meta_generation, parent_job_id)
 
 
 def is_pipeline_dead(redis: Redis, parent_job_id: str) -> bool:

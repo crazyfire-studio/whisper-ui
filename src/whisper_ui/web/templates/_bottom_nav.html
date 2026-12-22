@@ -2,12 +2,12 @@
 {# Mobile bottom tab bar — visible only below md breakpoint #}
 <div class="dock dock-sm md:hidden z-50">
   <a href="/"
-     :class="{ 'dock-active text-primary': $store.nav.activePage === 'dashboard' }">
+     class="{{ 'dock-active text-primary' if active_page == 'dashboard' }}">
     {{ icon_home("w-5 h-5") }}
     <span class="dock-label">{{ labels.NAV_DASHBOARD }}</span>
   </a>
   <a href="/jobs"
-     :class="{ 'dock-active text-primary': $store.nav.activePage === 'jobs' }">
+     class="{{ 'dock-active text-primary' if active_page == 'jobs' }}">
     {{ icon_list("w-5 h-5") }}
     <span class="dock-label">{{ labels.NAV_JOBS }}</span>
   </a>

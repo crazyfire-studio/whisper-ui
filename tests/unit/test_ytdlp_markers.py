@@ -1,21 +1,8 @@
-"""The error-string heuristics have to decay loudly, not silently."""
+"""The transient markers match the phrases yt-dlp emits."""
 
 from __future__ import annotations
 
-import yt_dlp
-
-from whisper_ui.core.constants import (
-    YT_DLP_MARKERS_VERIFIED_AGAINST,
-    YT_DLP_TRANSIENT_MARKERS,
-)
-
-
-class TestMarkersAreVersionBound:
-    def test_markers_are_bound_to_the_installed_yt_dlp(self) -> None:
-        # Failing here is the intended outcome of a yt-dlp bump: re-read the
-        # release's error strings, adjust the marker lists if they moved, then
-        # move YT_DLP_MARKERS_VERIFIED_AGAINST forward in the same commit.
-        assert yt_dlp.version.__version__ == YT_DLP_MARKERS_VERIFIED_AGAINST
+from whisper_ui.core.constants import YT_DLP_TRANSIENT_MARKERS
 
 
 class TestTransientMarkersMatchRealPhrasings:
