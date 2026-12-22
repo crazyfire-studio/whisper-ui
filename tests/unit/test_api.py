@@ -106,6 +106,23 @@ class TestApiKeysPage:
         assert raw_key not in listing
         assert _get_missing_job(anon_client, raw_key).status_code == 404
 
+    @pytest.mark.parametrize("end_access", ["reset", "deactivate"])
+    def test_no_key_is_created_once_the_session_has_ended(self, client, db, test_user, end_access):
+        """The session is checked before the form is read, so the form can arrive after a reset."""
+
+        def _end_access_first():
+            if end_access == "reset":
+                users_repo.store_password_hash(db.conn, test_user.id, users_repo.hash_password("new-password"))
+            else:
+                users_repo.set_active(db.conn, test_user.id, False)
+            return generate_api_key()
+
+        with patch("whisper_ui.web.routes.api_keys.generate_api_key", _end_access_first):
+            resp = client.post("/api-keys", data={"name": "late"})
+
+        assert resp.status_code == 401
+        assert db.conn.execute("SELECT COUNT(*) FROM api_keys").fetchone()[0] == 0
+
     def test_a_revoked_key_stops_working(self, client, anon_client, db, test_user):
         raw_key = _create_api_key(db, test_user.id)
 
