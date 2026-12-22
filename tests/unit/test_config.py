@@ -21,8 +21,9 @@ def _make_settings(tmp_path, **overrides):
 
 
 def test_default_settings(tmp_path, monkeypatch):
-    monkeypatch.delenv("DEVICE", raising=False)
-    monkeypatch.setenv("ENV_FILE", "/dev/null")
+    # A developer may have some of them set, such as WHISPER_MODEL=base on a CPU.
+    for name in Settings.model_fields:
+        monkeypatch.delenv(name.upper(), raising=False)
     s = Settings(
         _env_file="/dev/null",
         database_path=tmp_path / "test.db",

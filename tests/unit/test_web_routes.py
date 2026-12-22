@@ -483,7 +483,8 @@ class TestUploadRoutes:
         assert resp.status_code == 200
         assert ui_labels.UPLOAD_HEADER in resp.text
 
-    def test_upload_page_defaults_to_breeze_and_names_its_languages(self, client):
+    def test_upload_page_selects_the_default_model_and_names_its_languages(self, client, app):
+        app.state.settings = app.state.settings.model_copy(update={"whisper_model": BREEZE_MODEL})
         html = client.get("/upload").text
 
         assert f'<option value="{BREEZE_MODEL}" selected>' in html
