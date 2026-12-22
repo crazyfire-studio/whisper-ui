@@ -27,7 +27,8 @@ deployment:
   database is forced through a one-shot bootstrap registration that creates
   the initial admin (`web/app.py`, `web/auth.py`).
 - **CSRF protection**: state-changing requests are rejected unless `Origin`
-  (or `Referer` as fallback) matches the request `Host` (`web/auth.py`).
+  (or `Referer` as fallback) matches the request `Host` (`web/auth.py`). API
+  requests are exempt: they carry a key, and a session cookie is ignored.
 - **Rate limiting**: per-username and per-IP login throttling, plus per-IP
   throttling of open (non-bootstrap) registration to bound automated account
   creation and the username-taken enumeration oracle, backed by Redis
@@ -43,13 +44,19 @@ deployment:
 - **Session revocation**: each user row carries a `session_version` that is
   bumped on password reset or account deactivation, invalidating any
   outstanding session cookie.
+- **API keys**: requests under `/api/v1/` carry a Bearer key, checked before
+  the body is read (`web/api_auth.py`). A key acts with the rights of the user
+  who created it and does not expire. The server stores its SHA-256 hash and
+  an eight-character lookup prefix, never the key itself. The user can revoke
+  it, a password reset revokes all of that user's keys, and none works while
+  the account is deactivated.
 - **Defense-in-depth headers**: responses from the app's routes and static
   files carry `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`
   and a Content-Security-Policy (`web/app.py` `SecurityHeadersMiddleware`).
   The CSP allows scripts from the app itself, jsDelivr (htmx / Alpine.js) and
   inline blocks carrying the per-request nonce. Responses produced outside
-  that middleware carry less: the login redirects and CSRF rejections that
-  `AuthMiddleware` returns itself carry none of these headers, and the
+  that middleware carry less: the login redirects, CSRF rejections and API
+  401s that `AuthMiddleware` returns itself carry none of these headers, and the
   unhandled-error 500 carries the first three but no CSP. HSTS is not set: it
   belongs to the upstream TLS proxy.
 - **Upload hardening**: filenames stripped to basename, sizes capped via
