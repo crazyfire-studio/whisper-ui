@@ -7,7 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import authed_test_client, make_session_cookie
+from whisper_ui.core.constants import SIGN_IN_FORM_MAX_BYTES
 from whisper_ui.storage import users_repo
+from whisper_ui.ui import labels as ui_labels
 from whisper_ui.web.app import create_app
 
 
@@ -28,6 +30,18 @@ def _anon_client(app):
     client = TestClient(app, follow_redirects=False)
     client.headers["Origin"] = "http://testserver"
     return client
+
+
+@pytest.mark.parametrize("path", ["/login", "/register"])
+def test_an_oversized_sign_in_form_is_refused(app, path):
+    resp = _anon_client(app).post(
+        path,
+        data={"username": "alice", "password": "x" * 100},
+        files={"extra": ("big.bin", b"x" * SIGN_IN_FORM_MAX_BYTES)},
+    )
+
+    assert resp.status_code == 413
+    assert resp.text == ui_labels.AUTH_FORM_TOO_LARGE
 
 
 def test_login_page_renders_for_anonymous(app):
