@@ -2173,7 +2173,10 @@ class TestUploadPost:
 
         assert resp.status_code == 303  # success path, not a 500
         assert mock_enqueue.call_count == 2
-        assert {job.filename for job in list_jobs(db)} == {"good.mp3", "good-too.mp3"}
+        jobs = list_jobs(db)
+        assert {job.filename for job in jobs} == {"good.mp3", "good-too.mp3"}
+        # Retention finds directories through the job rows, so it would never reclaim one left here.
+        assert {path.name for path in app.state.settings.upload_dir.iterdir()} == {job.id for job in jobs}
 
     def test_upload_goes_on_when_a_received_file_cannot_be_read(self, client, db):
         """Large uploads are spooled to disk, so reading one back can fail too."""
@@ -2316,15 +2319,13 @@ class TestUploadPost:
         # '&' in filename must be percent-encoded, not split the query string
         assert "evil%26limit%3D1.mp3" in location
 
-    def test_upload_too_large_cleans_up_partial_file(self, client, app, filestore):
+    def test_upload_too_large_leaves_no_directory_behind(self, client, app, filestore):
         app.state.settings = app.state.settings.model_copy(update={"max_upload_size": 5})
         files = [("files", ("big.mp3", b"x" * 10, "audio/mpeg"))]
         with patch("whisper_ui.web.routes.upload.enqueue_pipeline"):
             resp = self._upload(client, files=files)
         assert resp.status_code == 303
-        # Verify no partial files remain in upload dir
-        upload_files = list(filestore._upload_dir.rglob("big.mp3"))
-        assert upload_files == []
+        assert list(filestore._upload_dir.iterdir()) == []
 
     def test_upload_unsupported_format_redirects(self, client):
         files = [("files", ("document.pdf", b"fake pdf", "application/pdf"))]

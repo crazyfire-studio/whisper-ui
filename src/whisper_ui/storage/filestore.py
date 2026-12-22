@@ -36,6 +36,20 @@ class FileStore:
         """Create the upload directory for *job_id* and return the destination path."""
         return self.prepare_upload_dir(job_id) / Path(filename).name
 
+    def discard_upload_dir(self, job_id: str) -> None:
+        """Remove the upload directory of a job that never got a database row.
+
+        The retention sweep finds directories through the rows, so it would
+        never reclaim this one. A failure is only logged: the caller is already
+        handling the error that stopped the job.
+        """
+        try:
+            shutil.rmtree(self._upload_dir / job_id)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            logger.warning("filestore could not discard upload dir of job_id=%s: %s", job_id, exc.__class__.__name__)
+
     def copy_source_for_new_job(self, src_job_id: str, src_filename: str, new_job_id: str) -> Path:
         """Copy ``src_job_id``'s uploaded audio into ``new_job_id``'s upload dir.
 
@@ -45,6 +59,8 @@ class FileStore:
         the strict all-or-nothing :meth:`delete_job_files` contract and the
         retention sweep then need no reference-counting.
 
+        A copy that fails leaves nothing behind.
+
         Raises ``FileNotFoundError`` when the source file is absent — e.g. the
         retention sweep already reclaimed it — so the caller can surface a
         clear "please re-upload" error instead of enqueuing a doomed job.
@@ -53,7 +69,11 @@ class FileStore:
         if not src_path.is_file():
             raise FileNotFoundError(f"source audio for job {src_job_id} not found at {src_path}")
         dest = self.prepare_upload_path(new_job_id, src_path.name)
-        shutil.copy2(src_path, dest)
+        try:
+            shutil.copy2(src_path, dest)
+        except OSError:
+            self.discard_upload_dir(new_job_id)
+            raise
         return dest
 
     def save_result(self, job_id: str, result: TranscriptResult) -> Path:

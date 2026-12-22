@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -255,6 +256,21 @@ def test_copy_source_for_new_job_raises_when_source_is_directory(filestore: File
     filestore.get_upload_path("root", "meeting.mp3").mkdir(parents=True)
     with pytest.raises(FileNotFoundError):
         filestore.copy_source_for_new_job("root", "meeting.mp3", "version1")
+
+
+def test_a_failed_copy_leaves_no_directory_behind(filestore: FileStore, settings: Settings, monkeypatch):
+    """No job row is created for it, so nothing would ever clean it up."""
+    save_upload(filestore, "root", "meeting.mp3", b"original audio bytes")
+
+    def _disk_full(src, dest):
+        Path(dest).write_bytes(b"original")
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("whisper_ui.storage.filestore.shutil.copy2", _disk_full)
+    with pytest.raises(OSError, match="No space left"):
+        filestore.copy_source_for_new_job("root", "meeting.mp3", "version1")
+
+    assert [path.name for path in settings.upload_dir.iterdir()] == ["root"]
 
 
 def test_delete_job_files_raises_on_filesystem_failure(filestore: FileStore, monkeypatch):

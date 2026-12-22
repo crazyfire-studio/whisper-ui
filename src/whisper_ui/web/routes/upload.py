@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import uuid
 from pathlib import Path, PurePosixPath
@@ -127,7 +126,7 @@ async def save_upload(
     """Stream an upload into the job's directory and return its path.
 
     Returns None when it is larger than ``max_size``; raises ``OSError`` when it
-    cannot be written. No partial file is left in either case.
+    cannot be written. The job's directory is removed in either case.
     """
     dest = filestore.prepare_upload_path(job_id, filename)
     total = 0
@@ -145,9 +144,7 @@ async def save_upload(
         return dest
     finally:
         if not saved:
-            # A name the file system rejects cannot be unlinked either.
-            with contextlib.suppress(OSError):
-                dest.unlink(missing_ok=True)
+            filestore.discard_upload_dir(job_id)
 
 
 @router.get("/upload")
