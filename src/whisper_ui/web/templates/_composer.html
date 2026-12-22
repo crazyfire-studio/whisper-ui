@@ -15,6 +15,8 @@
   {{ labels.UPLOAD_BATCH_EXCEEDS_LIMIT.format(limit=MAX_BATCH_SIZE, count=request.query_params.get('count', '?')) }}
   {% elif error == 'too_large' %}
   {{ labels.UPLOAD_FILE_TOO_LARGE.format(name=request.query_params.get('name', '?'), limit=request.query_params.get('limit', '?')) }}
+  {% elif error == 'save_failed' %}
+  {{ labels.UPLOAD_SAVE_FAILED.format(name=request.query_params.get('name', '?')) }}
   {% elif error == 'invalid_content' %}
   {{ labels.UPLOAD_INVALID_FILE_CONTENT.format(name=request.query_params.get('name', '?')) }}
   {% elif error == 'invalid_language' %}
@@ -199,6 +201,7 @@
           <option value="{{ model }}" {% if model == default_model %}selected{% endif %}>{{ model }}</option>
           {% endfor %}
         </select>
+        <span class="text-xs text-muted">{{ labels.UPLOAD_MODEL_BREEZE_HINT }}</span>
       </label>
       <label class="flex flex-col gap-1 text-sm" for="upload-num-speakers">
         {{ labels.UPLOAD_SPEAKER_COUNT }}

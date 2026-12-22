@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -10,8 +11,9 @@ from pydantic import ValidationError
 
 from whisper_ui.core.config import Settings
 from whisper_ui.core.exceptions import TranscriptionError
+from whisper_ui.core.languages import BREEZE_MODEL
 from whisper_ui.pipeline.transcribe import TranscribeStage
-from whisper_ui.pipeline.whispercpp_transcribe import WhisperCppTranscribeStage
+from whisper_ui.pipeline.whispercpp_transcribe import _GGML_SOURCES, WhisperCppTranscribeStage
 from whisper_ui.worker.stage_tasks import _build_transcribe_stage
 
 _MODULE = "whisper_ui.pipeline.whispercpp_transcribe"
@@ -236,6 +238,24 @@ class TestModelResolution:
         with patch.dict("sys.modules", {"huggingface_hub": mock_hf}):
             assert stage._resolve_model_path() == "/cache/ggml-large-v3.bin"
         mock_hf.hf_hub_download.assert_called_once_with(repo_id="ggerganov/whisper.cpp", filename="ggml-large-v3.bin")
+
+    def test_breeze_downloads_its_pinned_third_party_file(self, tmp_path):
+        repo, filename, revision = _GGML_SOURCES[BREEZE_MODEL]
+        stage = WhisperCppTranscribeStage(model_name=BREEZE_MODEL, model_dir=tmp_path)
+        mock_hf = MagicMock()
+        mock_hf.hf_hub_download.return_value = f"/cache/{filename}"
+        with patch.dict("sys.modules", {"huggingface_hub": mock_hf}):
+            assert stage._resolve_model_path() == f"/cache/{filename}"
+        mock_hf.hf_hub_download.assert_called_once_with(repo_id=repo, filename=filename, revision=revision)
+        # A full commit hash, not a branch name that a later push could move.
+        assert re.fullmatch(r"[0-9a-f]{40}", revision)
+
+    def test_breeze_prefers_its_local_file(self, tmp_path):
+        _repo, filename, _revision = _GGML_SOURCES[BREEZE_MODEL]
+        model = tmp_path / filename
+        model.write_bytes(b"x")
+        stage = WhisperCppTranscribeStage(model_name=BREEZE_MODEL, model_dir=tmp_path)
+        assert stage._resolve_model_path() == str(model)
 
     def test_ignores_directory_named_like_model(self, tmp_path):
         """A same-named directory under model_dir is not a usable model; fall

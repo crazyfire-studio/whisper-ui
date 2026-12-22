@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import logging
+import re
+import threading
 from itertools import pairwise
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from whisper_ui.core.exceptions import AlignmentError, DiarizationError, TranscriptionError
+from whisper_ui.core.languages import BREEZE_MODEL
 from whisper_ui.core.messages import (
     ALIGN_DONE,
     ALIGN_LOADING,
@@ -35,7 +39,7 @@ from whisper_ui.pipeline.diarize import (
     _compute_heartbeat_tau,
     _heartbeat_progress,
 )
-from whisper_ui.pipeline.transcribe import TranscribeStage
+from whisper_ui.pipeline.transcribe import _CT2_SOURCES, TranscribeStage
 
 
 class TestTranscribeStage:
@@ -52,6 +56,45 @@ class TestTranscribeStage:
         assert "transcription_result" in result
         assert "whisperx_audio" in result
 
+    def test_openai_sizes_reach_whisperx_by_name(self):
+        stage = TranscribeStage(model_name="base", compute_type="int8", device="cpu")
+        mock_whisperx = MagicMock()
+        mock_whisperx.load_model.return_value = MagicMock(transcribe=MagicMock(return_value={"segments": []}))
+
+        with patch.dict("sys.modules", {"whisperx": mock_whisperx}):
+            stage.execute({"audio_path": "/tmp/test.wav", "language": "zh"})
+
+        assert mock_whisperx.load_model.call_args.args[0] == "base"
+
+    def test_breeze_loads_its_pinned_ct2_snapshot(self):
+        repo, revision, subfolder = _CT2_SOURCES[BREEZE_MODEL]
+        stage = TranscribeStage(model_name=BREEZE_MODEL, compute_type="int8", device="cpu")
+        mock_whisperx = MagicMock()
+        mock_whisperx.load_model.return_value = MagicMock(transcribe=MagicMock(return_value={"segments": []}))
+        mock_hf = MagicMock()
+        mock_hf.snapshot_download.return_value = "/cache/snapshot"
+
+        with patch.dict("sys.modules", {"whisperx": mock_whisperx, "huggingface_hub": mock_hf}):
+            stage.execute({"audio_path": "/tmp/test.wav", "language": "zh"})
+
+        mock_hf.snapshot_download.assert_called_once_with(
+            repo_id=repo, revision=revision, allow_patterns=[f"{subfolder}/*"]
+        )
+        assert mock_whisperx.load_model.call_args.args[0] == str(Path("/cache/snapshot") / subfolder)
+        # A full commit hash, not a branch name that a later push could move.
+        assert re.fullmatch(r"[0-9a-f]{40}", revision)
+
+    def test_breeze_download_failure_fails_the_stage(self):
+        stage = TranscribeStage(model_name=BREEZE_MODEL, compute_type="int8", device="cpu")
+        mock_hf = MagicMock()
+        mock_hf.snapshot_download.side_effect = OSError("hub unreachable")
+
+        with (
+            patch.dict("sys.modules", {"whisperx": MagicMock(), "huggingface_hub": mock_hf}),
+            pytest.raises(TranscriptionError, match="hub unreachable"),
+        ):
+            stage.execute({"audio_path": "/tmp/test.wav", "language": "zh"})
+
     def test_auto_language_passes_none_to_whisperx(self):
         """language=auto must reach whisperx as None so it runs detection."""
         stage = TranscribeStage(model_name="base", compute_type="int8", device="cpu")
@@ -67,7 +110,7 @@ class TestTranscribeStage:
         assert mock_model.transcribe.call_args.kwargs["language"] is None
 
     def test_progress_callback_called(self):
-        stage = TranscribeStage(device="cpu")
+        stage = TranscribeStage(model_name="base", device="cpu")
         mock_whisperx = MagicMock()
         mock_whisperx.load_model.return_value = MagicMock(transcribe=MagicMock(return_value={"segments": []}))
         mock_whisperx.load_audio.return_value = "audio"
@@ -86,7 +129,7 @@ class TestTranscribeStage:
         """Modern whisperx (>=3.4) exposes progress_callback. Wire it through
         so the bar moves continuously instead of jumping from 10% to 100%.
         """
-        stage = TranscribeStage(device="cpu")
+        stage = TranscribeStage(model_name="base", device="cpu")
         captured: dict = {}
 
         def fake_transcribe(audio, *, batch_size, language, progress_callback=None):
@@ -129,7 +172,7 @@ class TestTranscribeStage:
         cleanly to the coarse 3-point progress instead of crashing the worker
         with TypeError: unexpected keyword argument.
         """
-        stage = TranscribeStage(device="cpu")
+        stage = TranscribeStage(model_name="base", device="cpu")
 
         def legacy_transcribe(audio, *, batch_size, language):
             return {"segments": []}
@@ -157,9 +200,9 @@ class TestTranscribeStage:
     def test_progress_callback_clamps_out_of_range_percent(self):
         """whisperx has previously emitted slightly-over-100 percent values
         in edge cases; the adapter must clamp instead of overflowing past
-        the stage band end and confusing the orchestrator weight maths.
+        the stage band end and confusing the stage weight maths.
         """
-        stage = TranscribeStage(device="cpu")
+        stage = TranscribeStage(model_name="base", device="cpu")
 
         def fake_transcribe(audio, *, batch_size, language, progress_callback=None):
             progress_callback(-5.0)
@@ -185,14 +228,14 @@ class TestTranscribeStage:
         assert pytest.approx(0.95) == running[2]
 
     def test_cleanup_guard_no_model(self):
-        stage = TranscribeStage(device="cpu")
+        stage = TranscribeStage(model_name="base", device="cpu")
         assert stage._model is None
         with patch("whisper_ui.pipeline.transcribe.gc.collect") as mock_gc:
             stage.cleanup()
         mock_gc.assert_not_called()
 
     def test_cleanup_releases_model(self):
-        stage = TranscribeStage(device="cpu")
+        stage = TranscribeStage(model_name="base", device="cpu")
         stage._model = MagicMock()
         with (
             patch("whisper_ui.pipeline.transcribe.gc.collect") as mock_gc,
@@ -203,7 +246,7 @@ class TestTranscribeStage:
         mock_gc.assert_called_once()
 
     def test_import_error_raises_transcription_error(self):
-        stage = TranscribeStage(device="cpu")
+        stage = TranscribeStage(model_name="base", device="cpu")
         with (
             patch.dict("sys.modules", {"whisperx": None}),
             pytest.raises(TranscriptionError, match="not installed"),
@@ -484,12 +527,17 @@ class TestDiarizeStage:
         for the whole diarize stage. Confirm consecutive heartbeat ticks
         produce distinct progress values so users see visible motion.
         """
-        import time as time_module
+        stage = DiarizeStage(hf_token="test-token", device="cpu", heartbeat_interval=0.01)
+        progress_calls: list[tuple[float, str]] = []
+        two_ticks = threading.Event()
 
-        stage = DiarizeStage(hf_token="test-token", device="cpu", heartbeat_interval=1)
+        def _on_progress(progress, message):
+            progress_calls.append((progress, message))
+            if sum("已執行" in m for _, m in progress_calls) == 2:
+                two_ticks.set()
 
         def _slow_diarize(**_kwargs):
-            time_module.sleep(2.5)
+            assert two_ticks.wait(timeout=10)
             return "diarize_segments"
 
         mock_pipeline_cls = MagicMock()
@@ -497,21 +545,13 @@ class TestDiarizeStage:
         mock_diarize_module = MagicMock()
         mock_diarize_module.DiarizationPipeline = mock_pipeline_cls
 
-        progress_calls: list[tuple[float, str]] = []
         with patch.dict("sys.modules", {"whisperx.diarize": mock_diarize_module, "whisperx": MagicMock()}):
-            stage.execute(
-                {"audio_path": "/tmp/test.wav", "duration": 600.0},
-                on_progress=lambda p, m: progress_calls.append((p, m)),
-            )
+            stage.execute({"audio_path": "/tmp/test.wav", "duration": 600.0}, on_progress=_on_progress)
 
         heartbeat_progress = [p for p, m in progress_calls if "已執行" in m]
-        assert len(heartbeat_progress) >= 1
-        # Progress is strictly greater than the stage-start value (0.2), and
-        # if there are multiple ticks they are monotonically non-decreasing.
-        assert all(p > _HEARTBEAT_PROGRESS_START for p in heartbeat_progress)
-        assert all(p < _HEARTBEAT_PROGRESS_CAP for p in heartbeat_progress)
-        for earlier, later in pairwise(heartbeat_progress):
-            assert later >= earlier
+        assert len(heartbeat_progress) >= 2
+        assert all(_HEARTBEAT_PROGRESS_START < p < _HEARTBEAT_PROGRESS_CAP for p in heartbeat_progress)
+        assert all(later > earlier for earlier, later in pairwise(heartbeat_progress))
         # Folded in from the removed twin sleep test: the stage still ends
         # with the genuine DIARIZE_DONE completion call.
         assert progress_calls[-1] == (1.0, DIARIZE_DONE)

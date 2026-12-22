@@ -89,8 +89,10 @@ GDRIVE_SOCKET_TIMEOUT = 30
 # the substring "unavailable".
 #
 # Markers are heuristic: they match yt-dlp's wording, and a release is free to
-# reword. YT_DLP_MARKERS_VERIFIED_AGAINST below turns that silent decay into a
-# failing test on the next version bump.
+# reword. markers_verified_against in pyproject.toml's [tool.ytdlp_conformance]
+# names the release they were last checked against, and a test fails on any
+# other version: re-read the release's error strings, adjust the markers if they
+# moved, then move that key forward in the same commit.
 YT_DLP_TRANSIENT_MARKERS = (
     "guest token",
     "http error 429",
@@ -101,12 +103,6 @@ YT_DLP_TRANSIENT_MARKERS = (
     "service unavailable",
     "temporarily unavailable",
 )
-
-# The yt-dlp release the marker lists above were last checked against. Bumping
-# yt-dlp without re-reading its error strings is how a heuristic like this
-# rots unnoticed, so test_markers_are_bound_to_the_installed_yt_dlp fails until
-# someone re-checks and moves this forward in the same commit.
-YT_DLP_MARKERS_VERIFIED_AGAINST = "2026.12.06"
 
 # Ceiling on the downloaded video track's height. The pipeline only needs the
 # audio; the video track is kept so the viewer can play back the original

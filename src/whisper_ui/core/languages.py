@@ -98,9 +98,29 @@ WHISPER_MODELS: list[str] = [
     "large-v2",
     "large-v3",
     "large-v3-turbo",
+    "breeze-asr-25",
 ]
+
+# MediaTek Research's Breeze-ASR-25: a Whisper-large-v2 fine-tune for Taiwanese
+# Mandarin and Mandarin-English code-switching. It was trained on Chinese and
+# English only, so a job in any other language, or with auto-detect (whose
+# language is unknown when the job is created), runs on FALLBACK_WHISPER_MODEL.
+BREEZE_MODEL = "breeze-asr-25"
+BREEZE_LANGUAGES = frozenset({"zh", "en"})
+FALLBACK_WHISPER_MODEL = "large-v3"
 
 # Single source of truth for the default model. Settings, the Job dataclass,
 # the TranscribeStage, and every upload/retry form default reference this so
 # changing the shipped default is a one-line edit.
-DEFAULT_WHISPER_MODEL = "large-v3"
+DEFAULT_WHISPER_MODEL = BREEZE_MODEL
+
+
+def model_for_language(model_name: str, language: str) -> str:
+    """Return the model a job in ``language`` runs on.
+
+    Every job-creating route applies this before saving the job, so the model
+    a job records is the one its transcription used.
+    """
+    if model_name == BREEZE_MODEL and language not in BREEZE_LANGUAGES:
+        return FALLBACK_WHISPER_MODEL
+    return model_name

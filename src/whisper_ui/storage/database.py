@@ -17,17 +17,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Cap on how many recovered job ids the stale-recovery WARNING line
-# embeds. Picked so an operator can scan the list without horizontal
-# scroll. The Python sample buffer in recover_stale_jobs is bounded
-# to this many ids regardless of backlog size; note that SQLite's
-# RETURNING clause itself still materialises every recovered row in
-# temporary storage server-side before streaming them to the cursor
-# (https://sqlite.org/lang_returning.html), so the practical upper
-# bound on stale recovery's transient memory is set by N * sizeof(id)
-# at the engine layer — fine for the UUID-only id column we request
-# (~1MB at N=10K worst case), but worth knowing if the SELECT list
-# ever grows beyond a single column.
+# Cap on how many recovered job ids the stale-recovery WARNING line embeds.
 _STALE_RECOVERY_LOG_SAMPLE = 20
 
 # Jobs whose upload directory the retention sweep may remove; the parameters
@@ -116,12 +106,18 @@ class JobDatabase:
     retention sweep is the canonical example, see
     ``web/app.py:_run_retention_sweep``) must open its own
     short-lived ``JobDatabase`` instead of borrowing the shared one.
+
+    Each statement commits on its own (``isolation_level=None``). With the
+    implicit transactions of the default mode, a write that failed left its
+    transaction open, and the shared connection kept the write lock from
+    every other process. Statements that belong together need an explicit
+    ``BEGIN``, as in :meth:`upload_reclaim_lock`.
     """
 
     def __init__(self, db_path: Path) -> None:
         self._db_path = db_path
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
+        self._conn = sqlite3.connect(str(db_path), check_same_thread=False, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS}")
@@ -174,18 +170,6 @@ class JobDatabase:
             return None
         return _row_to_job(row)
 
-    def count_jobs(self, *, status: str | None = None, owner_id: int | None = None) -> int:
-        """Count jobs, optionally restricted by status and/or owner.
-
-        ``owner_id=None`` disables the owner filter (admin views and system
-        callers); ``WHERE owner_id = ?`` never matches NULL rows so legacy
-        pre-auth jobs are invisible to per-user counts.
-        """
-        clauses, params = _job_filter(status=status, owner_id=owner_id)
-        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
-        row = self._conn.execute(f"SELECT COUNT(*) FROM jobs{where}", params).fetchone()
-        return row[0]
-
     def list_jobs_filtered(
         self,
         *,
@@ -197,8 +181,9 @@ class JobDatabase:
     ) -> list[Job]:
         """List jobs filtered by status and/or owner, newest first unless ``oldest_first``.
 
-        See :meth:`count_jobs` for the ``owner_id`` semantics — passing
-        ``None`` returns rows for any owner (admin view).
+        ``owner_id=None`` disables the owner filter (admin views and system
+        callers); ``WHERE owner_id = ?`` never matches NULL rows, so legacy
+        pre-auth jobs are invisible to users.
         """
         clauses, params = _job_filter(status=status, owner_id=owner_id)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
@@ -266,25 +251,9 @@ class JobDatabase:
         See ``test_recover_stale_jobs_concurrent_workers_dont_double_recover``.
         """
         threshold = (datetime.now(UTC) - timedelta(seconds=timeout_seconds)).isoformat()
-        # SQLite's RETURNING clause (3.35+) gives the recovered ids back
-        # atomically with the UPDATE, so the audit log cannot drift from
-        # the actual rowcount even when multiple frontends run the stale
-        # checker concurrently. The startup version guard in
-        # migrations._ensure_sqlite_version ensures this is always
-        # available; a too-old deploy raises before init_db returns.
-        #
-        # The RETURNING cursor is iterated row-by-row (instead of
-        # ``fetchall()``) so the Python-side sample buffer stays bounded
-        # by ``_STALE_RECOVERY_LOG_SAMPLE``. SQLite still buffers every
-        # recovered row server-side before any value is sent to the
-        # cursor (see https://sqlite.org/lang_returning.html), so a
-        # post-outage worst case where N runs into the thousands does
-        # consume proportional temporary memory inside the engine —
-        # but each row carries only the UUID id column we request, so
-        # the practical upper bound stays well under any sane SQLite
-        # cache limit. Tighter bounding would require batching the
-        # UPDATE (e.g. SELECT id LIMIT N then UPDATE WHERE id IN ...)
-        # and is not justified at current row sizes.
+        # RETURNING gives the recovered ids back atomically with the UPDATE, so
+        # the log cannot drift from the rows that changed. The cursor is read
+        # row by row to keep the sample bounded.
         sql = "UPDATE jobs SET status = ?, error = ?, updated_at = ? WHERE status IN (?, ?) AND updated_at < ?"
         params: list[object] = [
             JobStatus.FAILED.value,
@@ -493,19 +462,6 @@ class JobDatabase:
         """Count completed jobs flagged with a quality warning since ``since_iso``."""
         where, params = self._quality_warning_filter(since_iso, owner_id)
         return self._conn.execute(f"SELECT COUNT(*) FROM jobs WHERE {where}", params).fetchone()[0]
-
-    def has_active_jobs(self, *, owner_id: int | None = None) -> bool:
-        if owner_id is not None:
-            row = self._conn.execute(
-                "SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN (?, ?) AND owner_id = ?)",
-                (JobStatus.QUEUED.value, JobStatus.PROCESSING.value, owner_id),
-            ).fetchone()
-        else:
-            row = self._conn.execute(
-                "SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN (?, ?))",
-                (JobStatus.QUEUED.value, JobStatus.PROCESSING.value),
-            ).fetchone()
-        return bool(row[0])
 
     def try_claim_retry(self, job_id: str, duration: float | None) -> bool:
         """Atomically transition a FAILED job to QUEUED for a retry.
