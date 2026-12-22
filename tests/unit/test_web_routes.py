@@ -1201,7 +1201,9 @@ class TestJobsRoutes:
         ):
             resp = client.post(f"/jobs/{src.id}/re-transcribe", data={"language": "zh", "model_name": "large-v3"})
 
-        assert resp.status_code == 204
+        # The dialog shows this text instead of reporting a new version.
+        assert resp.status_code == 503
+        assert resp.text == ui_labels.UPLOAD_ENQUEUE_FAILED
         # The original is untouched; only the new version flips to FAILED with a
         # generic, leak-free message.
         assert db.get_job(src.id).status == JobStatus.COMPLETED

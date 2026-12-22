@@ -450,6 +450,7 @@ async def re_transcribe_job(
         )
     except Exception:
         mark_enqueue_failed(new_job, db)
+        return HTMLResponse(ui_labels.UPLOAD_ENQUEUE_FAILED, status_code=503)
 
     return Response(status_code=204, headers={"HX-Trigger": "refreshJobList"})
 
