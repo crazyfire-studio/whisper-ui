@@ -2180,6 +2180,67 @@ def test_recover_stale_pipeline_jobs_propagates_redis_error_without_reaping(tmp_
         db.close()
 
 
+@pytest.mark.parametrize("moment", ["before the verdict", "after the verdict", "after the rows are read again"])
+def test_recover_stale_pipeline_jobs_leaves_a_retry_alone(tmp_path, monkeypatch, moment):
+    """The job fails and is retried while the check is looking at the candidates."""
+    from whisper_ui.storage.database import JobDatabase
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    redis = fakeredis.FakeRedis()
+    settings, filestore = _build_settings(ollama=""), _build_filestore(tmp_path)
+    db = JobDatabase(tmp_path / "stale.db")
+    try:
+        job = Job(id="retried", filename="m.mp3", filepath=str(tmp_path / "m.mp3"), status=JobStatus.PROCESSING)
+        db.insert_job(job)
+        enqueue_pipeline(job, redis=redis, settings=settings, filestore=filestore)
+        for sub in _load_subjobs(redis, job.id):
+            sub.cancel()
+        db._conn.execute("UPDATE jobs SET updated_at = '2000-01-01T00:00:00+00:00'")
+        db._conn.commit()
+        read_generation, is_dead, list_stale = pd._current_generation, pd.is_pipeline_dead, db.list_stale_active_job_ids
+        reached = []
+
+        def _fail_and_retry(now):
+            reached.append(now)
+            if now != moment or reached.count(now) > 1:
+                return
+            assert pd._claim_attempt(redis, job.id, 1)
+            pd.mark_failed(db.get_job(job.id), db, "boom")
+            assert db.try_claim_retry(job.id, None)
+            if now == "before the verdict":
+                # The retry has its generation, but no sub-jobs yet.
+                pd._bump_generation(redis, job.id)
+            else:
+                enqueue_pipeline(db.get_job(job.id), redis=redis, settings=settings, filestore=filestore)
+
+        def _read_generation(*args):
+            _fail_and_retry("before the verdict")
+            return read_generation(*args)
+
+        def _is_dead(*args):
+            dead = is_dead(*args)
+            _fail_and_retry("after the verdict")
+            return dead
+
+        def _list_stale(timeout_seconds):
+            ids = list_stale(timeout_seconds)
+            if "after the verdict" in reached:
+                _fail_and_retry("after the rows are read again")
+            return ids
+
+        monkeypatch.setattr(pd, "_current_generation", _read_generation)
+        monkeypatch.setattr(pd, "is_pipeline_dead", _is_dead)
+        monkeypatch.setattr(db, "list_stale_active_job_ids", _list_stale)
+
+        assert pd.recover_stale_pipeline_jobs(db, redis, timeout_seconds=60, error_message="stale") == 0
+
+        assert moment in reached
+        assert read_generation(redis, job.id) == 3
+        assert db.get_job(job.id).status == JobStatus.QUEUED
+    finally:
+        db.close()
+
+
 def test_is_pipeline_dead_treats_missing_subjob_as_dead_branch(tmp_path):
     """A genuinely-deleted sub-job (RQJob.fetch raises NoSuchJobError) is a dead
     branch; when every sub-job is gone the pipeline is dead. Contrast with the
