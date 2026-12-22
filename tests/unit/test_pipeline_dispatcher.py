@@ -1335,6 +1335,38 @@ def test_two_stages_failing_together_leave_a_retry_alone(monkeypatch, tmp_path):
     _assert_only_the_retry_is_live(redis, job, runtime)
 
 
+def test_late_enqueue_error_leaves_a_retry_alone(monkeypatch, tmp_path):
+    """The first stage fails, and the user retries, while the rest of the
+    pipeline is still being enqueued."""
+    from rq import Queue
+
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    redis = fakeredis.FakeRedis()
+    settings, filestore = _build_settings(ollama=""), _build_filestore(tmp_path)
+    job = Job(id="job-late", filename="m.mp3", filepath=str(tmp_path / "m.mp3"), status=JobStatus.PROCESSING)
+    runtime, builder = _build_completion_runtime(redis, job, tmp_path)
+    _retry_as_soon_as_failed(runtime, job, redis, settings, filestore)
+    monkeypatch.setattr(pd, "build_worker_runtime", builder)
+
+    real_enqueue = Queue.enqueue
+
+    def _enqueue(self, func, *args, **kwargs):
+        if func.__name__ != "run_transcribe_align":
+            return real_enqueue(self, func, *args, **kwargs)
+        monkeypatch.setattr(Queue, "enqueue", real_enqueue)
+        failing = _by_stage(_load_subjobs(redis, job.id))["run_preprocess"]
+        pd.finalize_failure(failing, redis, RuntimeError, RuntimeError("boom"), None)
+        raise ConnectionError("redis went away")
+
+    monkeypatch.setattr(Queue, "enqueue", _enqueue)
+
+    # No error for the caller, which would otherwise mark the retried job FAILED.
+    assert enqueue_pipeline(job, redis=redis, settings=settings, filestore=filestore) is None
+
+    _assert_only_the_retry_is_live(redis, job, runtime)
+
+
 def test_stale_finalize_success_short_circuits_after_retry(monkeypatch, tmp_path):
     """Symmetric regression for R2-1: a stale attempt-1 success callback
     must not flip attempt 2's Job row to COMPLETED or persist a stale

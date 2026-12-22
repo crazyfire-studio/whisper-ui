@@ -188,18 +188,22 @@ def _refresh_pipeline_state_ttl(redis: Redis, parent_job_id: str) -> None:
     PipelineContextStore(redis, parent_job_id).refresh_ttl()
 
 
-def _abandon_enqueue(redis: Redis, parent_job_id: str, enqueued: list[RQJob]) -> None:
+def _abandon_enqueue(redis: Redis, parent_job_id: str, generation: int, enqueued: list[RQJob]) -> bool:
     """Stop the sub-jobs of a pipeline that could not be enqueued completely.
 
-    Best effort: Redis is the likely reason the enqueue failed. The caller
-    re-raises the original error either way.
+    Returns False when the attempt had already ended: one of its stages failed
+    and the callback recorded that, so the job may be on a new attempt by now.
+    Best effort: Redis is the likely reason the enqueue failed.
     """
     try:
-        _bump_generation(redis, parent_job_id)
+        claimed = _claim_attempt(redis, parent_job_id, generation)
         cancel_remaining_subjobs(redis, [sub.id for sub in enqueued])
-        PipelineContextStore(redis, parent_job_id).delete()
+        if claimed:
+            PipelineContextStore(redis, parent_job_id).delete()
+        return claimed
     except Exception:
         logger.warning("Could not stop the partial pipeline of job %s", parent_job_id, exc_info=True)
+        return True
 
 
 def adjust_subjob_timeouts(
@@ -284,7 +288,7 @@ def enqueue_pipeline(
     redis: Redis,
     settings: Settings,
     filestore: FileStore,
-) -> str:
+) -> str | None:
     """Build and enqueue the RQ DAG for ``job``.
 
     The DAG shape depends on three flags that come from the Job record and
@@ -296,13 +300,10 @@ def enqueue_pipeline(
       an llm_correction sub-job after postprocess
 
     Returns the id of the last sub-job in the chain, so callers can attach
-    monitoring to the tail of the pipeline if they want to.
+    monitoring to the tail of the pipeline if they want to. Returns None when
+    a stage failed, and its callback marked the job FAILED, before the rest was
+    enqueued: the job's status is then no longer the caller's to write.
     """
-    queues = {
-        name: Queue(name=name, connection=redis)
-        for name in (WORKER_QUEUE_IO, WORKER_QUEUE_GPU, WORKER_QUEUE_CPU, WORKER_QUEUE_LLM)
-    }
-
     initial_context: dict = {
         "language": job.language,
         "batch_size": settings.batch_size,
@@ -348,6 +349,22 @@ def enqueue_pipeline(
     # This is what keeps a stale attempt 1 callback from cancelling attempt
     # 2's live sub-jobs.
 
+    enqueued: list[RQJob] = []
+    try:
+        return _enqueue_dag(job, redis, settings, generation, enqueued)
+    except Exception:
+        if _abandon_enqueue(redis, job.id, generation, enqueued):
+            raise
+        logger.warning("Enqueue of job %s failed after attempt %d had ended", job.id, generation, exc_info=True)
+        return None
+
+
+def _enqueue_dag(job: Job, redis: Redis, settings: Settings, generation: int, enqueued: list[RQJob]) -> str:
+    """Enqueue every stage of the attempt, adding each to ``enqueued`` as it goes."""
+    queues = {
+        name: Queue(name=name, connection=redis)
+        for name in (WORKER_QUEUE_IO, WORKER_QUEUE_GPU, WORKER_QUEUE_CPU, WORKER_QUEUE_LLM)
+    }
     timeout = calculate_job_timeout(job.duration, settings)
     success_cb = Callback("whisper_ui.worker.pipeline_dispatcher.finalize_success")
     failure_cb = Callback("whisper_ui.worker.pipeline_dispatcher.finalize_failure")
@@ -357,8 +374,6 @@ def enqueue_pipeline(
     meta = {"parent_job_id": job.id, "generation": generation}
 
     llm_active = is_llm_active(job, settings)
-
-    enqueued: list[RQJob] = []
 
     def _enqueue(func, *, depends_on=None, is_final: bool) -> RQJob:
         queue_name = _STAGE_QUEUES[func.__name__]
@@ -375,13 +390,9 @@ def enqueue_pipeline(
             kwargs["depends_on"] = depends_on
         if is_final:
             kwargs["on_success"] = success_cb
-        try:
-            sub = queues[queue_name].enqueue(func, job.id, **kwargs)
-            enqueued.append(sub)
-            _record_subjob(redis, job.id, generation, sub.id)
-        except Exception:
-            _abandon_enqueue(redis, job.id, enqueued)
-            raise
+        sub = queues[queue_name].enqueue(func, job.id, **kwargs)
+        enqueued.append(sub)
+        _record_subjob(redis, job.id, generation, sub.id)
         return sub
 
     # Build the DAG. Note the "is_final" flag is only true on the very last
