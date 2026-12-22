@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import uuid
 from pathlib import Path, PurePosixPath
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
@@ -43,6 +44,9 @@ from whisper_ui.web.playlist import (
 )
 from whisper_ui.web.validation import clamp_num_speakers, mark_enqueue_failed, validate_upload_options
 from whisper_ui.worker.pipeline_dispatcher import enqueue_pipeline
+
+if TYPE_CHECKING:
+    from whisper_ui.storage.filestore import FileStore
 
 _READ_CHUNK_SIZE = 1024 * 1024  # 1 MB
 
@@ -117,25 +121,33 @@ def _is_disallowed_upload(head: bytes) -> bool:
     return head.startswith(_DENY_UPLOAD_SIGNATURES)
 
 
-async def _stream_to_file(upload: UploadFile, dest: Path, max_size: int) -> bool:
-    """Stream upload chunks directly to disk. Return False if file exceeds max_size."""
+async def save_upload(
+    filestore: FileStore, job_id: str, upload: UploadFile, filename: str, max_size: int
+) -> Path | None:
+    """Stream an upload into the job's directory and return its path.
+
+    Returns None when it is larger than ``max_size``; raises ``OSError`` when it
+    cannot be written. No partial file is left in either case.
+    """
+    dest = filestore.prepare_upload_path(job_id, filename)
     total = 0
+    saved = False
     try:
         with dest.open("wb") as f:
-            while True:
-                chunk = await upload.read(_READ_CHUNK_SIZE)
-                if not chunk:
-                    break
+            while chunk := await upload.read(_READ_CHUNK_SIZE):
                 total += len(chunk)
                 if total > max_size:
-                    return False
+                    return None
                 # Offload the blocking disk write so a slow disk during a
                 # GB-scale upload does not stall the event loop between reads.
                 await asyncio.to_thread(f.write, chunk)
-    except (Exception, asyncio.CancelledError):
-        dest.unlink(missing_ok=True)
-        raise
-    return True
+        saved = True
+        return dest
+    finally:
+        if not saved:
+            # A name the file system rejects cannot be unlinked either.
+            with contextlib.suppress(OSError):
+                dest.unlink(missing_ok=True)
 
 
 @router.get("/upload")
@@ -250,23 +262,20 @@ async def upload_submit(
             owner_id=user.id,
         )
 
-        dest = filestore.prepare_upload_path(job.id, display_name)
         try:
-            within_limit = await _stream_to_file(uploaded_file, dest, max_size)
+            dest = await save_upload(filestore, job.id, uploaded_file, display_name, max_size)
         except OSError:
             # Disk full / permission / I/O error while saving. Degrade to a
             # per-file skip like the content and size checks above, instead of
             # letting the OSError escape to a 500 that aborts the whole batch
             # (leaving earlier files already queued and prompting a re-upload).
-            dest.unlink(missing_ok=True)
             logger.error("upload skipped (write failed): user_id=%s filename=%r", user.id, display_name)
             skipped_count += 1
             if first_skip is None:
                 msg = ui_labels.UPLOAD_SAVE_FAILED.format(name=display_name)
                 first_skip = (f"/upload?error=save_failed&name={quote(display_name)}", msg)
             continue
-        if not within_limit:
-            dest.unlink(missing_ok=True)
+        if dest is None:
             limit_str = format_size(max_size)
             logger.warning(
                 "upload skipped: user_id=%s filename=%r exceeds max_size=%d",
@@ -480,8 +489,13 @@ async def upload_url_submit(
             owner_id=user.id,
         )
 
-        upload_dir = filestore.prepare_upload_dir(job.id)
-        job.filepath = str(upload_dir)
+        try:
+            job.filepath = str(filestore.prepare_upload_dir(job.id))
+        except OSError as exc:
+            # Fail this URL only: the ones before it are already queued.
+            logger.error("url upload failed (no job directory): user_id=%s: %s", user.id, exc.__class__.__name__)
+            failed_count += 1
+            continue
         job.status = JobStatus.QUEUED
         db.insert_job(job)
         logger.info(

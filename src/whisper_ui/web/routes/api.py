@@ -30,6 +30,7 @@ from whisper_ui.web.api_auth import (
 )
 from whisper_ui.web.auth import owner_filter
 from whisper_ui.web.deps import CurrentUserDep, DbDep, FileStoreDep, RedisDep, SettingsDep  # noqa: TC001
+from whisper_ui.web.routes.upload import save_upload
 from whisper_ui.web.validation import clamp_num_speakers, mark_enqueue_failed, validate_upload_options
 from whisper_ui.worker.pipeline_dispatcher import enqueue_pipeline
 from whisper_ui.worker.progress import RedisProgressReporter
@@ -39,26 +40,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1")
 
 ApiUserDep = Annotated[CurrentUser, Depends(get_api_user)]
-
-_READ_CHUNK_SIZE = 1024 * 1024
-
-
-async def _stream_to_file(upload: UploadFile, dest, max_size: int) -> bool:
-    total = 0
-    try:
-        with dest.open("wb") as f:
-            while True:
-                chunk = await upload.read(_READ_CHUNK_SIZE)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > max_size:
-                    return False
-                await asyncio.to_thread(f.write, chunk)
-    except (Exception, asyncio.CancelledError):
-        dest.unlink(missing_ok=True)
-        raise
-    return True
 
 
 @router.post("/transcribe")
@@ -104,10 +85,12 @@ async def api_transcribe(
         owner_id=user.id,
     )
 
-    dest = filestore.prepare_upload_path(job.id, display_name)
-    within_limit = await _stream_to_file(file, dest, settings.max_upload_size)
-    if not within_limit:
-        dest.unlink(missing_ok=True)
+    try:
+        dest = await save_upload(filestore, job.id, file, display_name, settings.max_upload_size)
+    except OSError:
+        logger.exception("api upload could not be saved: user_id=%s filename=%r", user.id, display_name)
+        raise HTTPException(status_code=500, detail="Failed to save the uploaded file") from None
+    if dest is None:
         raise HTTPException(status_code=413, detail="File exceeds maximum upload size")
 
     job.filepath = str(dest)
