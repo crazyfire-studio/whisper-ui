@@ -48,8 +48,6 @@
   </script>
   <script nonce="{{ csp_nonce }}">
   document.addEventListener('alpine:init', () => {
-    Alpine.store('nav', { activePage: '{{ active_page }}' });
-
     // Batch-group expand/collapse state, keyed by group_key. Held here (not
     // in the DOM) so it is the single source of truth: an idiomorph poll or a
     // filter swap never resets what the user expanded. isOpen falls back to the server-provided default only until
