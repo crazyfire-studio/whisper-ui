@@ -248,7 +248,7 @@ ejs_coupling = "pinned"
 # in core/constants.py). Compared with importlib.metadata.version("yt-dlp"),
 # which has a leading zero in some releases and not in others: 2026.08.19 is
 # measured as "2026.8.19", 2026.12.06 as is.
-markers_verified_against = "2026.12.06"
+markers_verified_against = "2026.12.12"
 
 # No PO Token provider is configured and no code reads one.
 po_token_hook = "absent"
