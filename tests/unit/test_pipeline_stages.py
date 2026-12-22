@@ -158,7 +158,7 @@ class TestTranscribeStage:
     def test_progress_callback_clamps_out_of_range_percent(self):
         """whisperx has previously emitted slightly-over-100 percent values
         in edge cases; the adapter must clamp instead of overflowing past
-        the stage band end and confusing the orchestrator weight maths.
+        the stage band end and confusing the stage weight maths.
         """
         stage = TranscribeStage(device="cpu")
 
