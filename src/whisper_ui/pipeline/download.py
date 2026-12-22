@@ -141,6 +141,20 @@ class DownloadStage:
             return path
         return None
 
+    @staticmethod
+    def _prepare_download_dir(context: dict[str, Any]) -> Path:
+        """Create the job's download directory, without an earlier attempt's media.
+
+        A retry reuses the directory. A leftover ``video.*`` could be taken for
+        the new download, or be served by the viewer in its place.
+        """
+        download_dir = Path(context["download_dir"])
+        download_dir.mkdir(parents=True, exist_ok=True)
+        for stale in download_dir.glob("video.*"):
+            if stale.is_file():
+                stale.unlink()
+        return download_dir
+
     def _download_google_drive(
         self,
         source_url: str,
@@ -152,8 +166,7 @@ class DownloadStage:
         except ImportError as err:
             raise DownloadError("gdown is not installed.") from err
 
-        download_dir = Path(context["download_dir"])
-        download_dir.mkdir(parents=True, exist_ok=True)
+        download_dir = self._prepare_download_dir(context)
 
         if on_progress:
             on_progress(0.0, DOWNLOAD_EXTRACTING_INFO)
@@ -259,15 +272,7 @@ class DownloadStage:
         except ImportError as err:
             raise DownloadError("yt-dlp is not installed.") from err
 
-        download_dir = Path(context["download_dir"])
-        download_dir.mkdir(parents=True, exist_ok=True)
-
-        # A reaped-then-retried job reuses the same download dir, so a killed
-        # attempt can leave ``video.mp4.part`` or unmerged DASH fragments
-        # behind. Clear them so the glob fallback below cannot pick one up.
-        for stale in download_dir.glob("video.*"):
-            if stale.is_file():
-                stale.unlink()
+        download_dir = self._prepare_download_dir(context)
 
         if on_progress:
             on_progress(0.0, DOWNLOAD_EXTRACTING_INFO)

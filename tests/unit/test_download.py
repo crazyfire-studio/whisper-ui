@@ -565,6 +565,11 @@ class TestDownloadStageImportError:
                 stage.execute(context)
 
 
+def _write(path: Path) -> str:
+    path.write_bytes(b"media")
+    return str(path)
+
+
 class TestGoogleDriveDownload:
     @pytest.fixture
     def download_dir(self, tmp_path: Path) -> Path:
@@ -600,6 +605,18 @@ class TestGoogleDriveDownload:
         # The viewer and the shared page look the media up by the job alone.
         filestore = FileStore(upload_dir=download_dir.parent, output_dir=download_dir.parent / "outputs")
         assert filestore.get_source_media_path(download_dir.name) == download_dir / "video.m4a"
+
+    def test_retry_replaces_the_media_of_the_previous_attempt(self, context, download_dir):
+        """The file behind a Drive link can be replaced by one of another type."""
+        filestore = FileStore(upload_dir=download_dir.parent, output_dir=download_dir.parent / "outputs")
+        for name in ("recording.mp4", "recording.m4a", "recording.mp4"):
+            mock_gdown = MagicMock()
+            mock_gdown.download = lambda url, output, name=name, **kwargs: _write(Path(output) / name)
+            with patch.dict("sys.modules", {"gdown": mock_gdown}):
+                result = DownloadStage().execute(dict(context))
+
+            assert filestore.get_source_media_path(download_dir.name) == Path(result["input_path"])
+            assert Path(result["input_path"]).suffix == Path(name).suffix
 
     def test_gdrive_progress_callback(self, context, download_dir):
         def mock_download(url, output, **kwargs):
