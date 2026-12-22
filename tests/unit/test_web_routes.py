@@ -2175,6 +2175,13 @@ class TestUploadPost:
         assert mock_enqueue.call_count == 2
         assert {job.filename for job in list_jobs(db)} == {"good.mp3", "good-too.mp3"}
 
+    def test_upload_without_javascript_says_which_file_could_not_be_saved(self, client, filestore):
+        with patch.object(filestore, "prepare_upload_dir", side_effect=OSError("disk full")):
+            resp = self._upload(client)
+
+        page = client.get(resp.headers["location"])
+        assert ui_labels.UPLOAD_SAVE_FAILED.format(name="test.mp3") in page.text
+
     def test_upload_goes_on_when_a_job_directory_cannot_be_created(self, client, db, filestore):
         real_prepare, calls = filestore.prepare_upload_dir, []
 
