@@ -21,6 +21,7 @@ in practice:
   ``/health``, ``/metrics``, ``/favicon.ico`` and anything under ``/static/``
   or ``/shared/`` skip the auth gate so the login form, health check,
   Prometheus scrape, assets and share links are reachable while signed out.
+  ``/api/v1/`` skips it too: its routes check an API key themselves.
 
 Dependencies (:data:`CurrentUserDep`, :data:`AdminUserDep`) read what the
 middleware put on ``request.state``; they do not re-query the DB.

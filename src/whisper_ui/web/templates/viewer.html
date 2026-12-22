@@ -72,6 +72,7 @@
 {#- Single quotes: tojson output is only safe inside single-quoted attributes. #}
 <div class="v-main" x-data='viewerData({{ result.segments|length }}, {{ labels.VIEWER_SEARCH_TEXTS|tojson }}, {{ "false" if search_on_enter else "true" }})'
      x-init="initPlayer()"
+     @transcript-line.window="activeIdx = $event.detail"
 @keydown.window="
   const tag = document.activeElement.tagName;
   {# Form controls and an open dialog (re-transcribe) keep their own keys:
@@ -152,12 +153,9 @@
 <script src="{{ url_for('static', path='transcript.js') }}"></script>
 <script nonce="{{ csp_nonce }}">
 window.viewerData = function(segmentCount, searchTexts, liveSearch) {
-  return Object.assign(window.transcriptSearch(searchTexts, liveSearch), {
-    activeIndex: 0,
+  var following = function() { return Alpine.store('viewer').follow; };
+  return Object.assign(window.transcriptSearch(searchTexts, liveSearch), window.transcriptPlayback(following), {
     shortcutsOpen: false,
-    currentSegIdx: -1,
-    _segments: [],
-    _lastScrollTime: 0,
     init() {
       // Hiding or showing a speaker changes which lines can match.
       this.$watch('$store.viewer.hidden', () => { if (this.applied) this.applySearch(); });
@@ -169,66 +167,27 @@ window.viewerData = function(segmentCount, searchTexts, liveSearch) {
       var el = document.querySelector('input[type=search]');
       if (el) { el.focus(); el.select(); }
     },
+    // Position of the active line, or of the next one shown when a speaker filter hides it.
+    _activePosition(visible) {
+      var active = this.activeIdx;
+      var at = visible.findIndex(function(el) { return Number(el.dataset.segIdx) >= active; });
+      return at < 0 ? visible.length - 1 : at;
+    },
     navigateSegments(delta) {
       var visible = this._visibleSegments();
       if (!visible.length) return;
-      this.activeIndex = Math.max(0, Math.min(visible.length - 1, this.activeIndex + delta));
-      var target = visible[this.activeIndex];
-      if (target) target.scrollIntoView({block: 'center', behavior: 'smooth'});
+      var target = visible[Math.max(0, Math.min(visible.length - 1, this._activePosition(visible) + delta))];
+      this.activeIdx = Number(target.dataset.segIdx);
+      target.scrollIntoView({block: 'center', behavior: 'smooth'});
     },
     copyActive() {
       var visible = this._visibleSegments();
-      var target = visible[this.activeIndex];
+      var target = visible[this._activePosition(visible)];
       var text = target && target.querySelector('button[data-copy-text]');
       text = text && text.dataset && text.dataset.copyText;
       if (text) {
         window.whisperCopy(text);
       }
-    },
-    initPlayer() {
-      var player = document.getElementById('media-player');
-      if (!player) return;
-      var segs = Array.from(document.querySelectorAll('.segment[data-start]'));
-      this._segments = segs.map(function(el) {
-        return { start: parseFloat(el.dataset.start), end: parseFloat(el.dataset.end) };
-      });
-      var self = this;
-      player.addEventListener('timeupdate', function() { self._onTimeUpdate(player.currentTime); });
-    },
-    _onTimeUpdate(t) {
-      var segs = this._segments;
-      var idx = -1;
-      var lo = 0, hi = segs.length - 1;
-      while (lo <= hi) {
-        var mid = (lo + hi) >> 1;
-        if (segs[mid].start <= t) { idx = mid; lo = mid + 1; }
-        else { hi = mid - 1; }
-      }
-      if (idx >= 0 && t > segs[idx].end) idx = -1;
-      if (idx === this.currentSegIdx) return;
-      this.currentSegIdx = idx;
-      if (idx < 0 || !Alpine.store('viewer').follow) return;
-      var now = Date.now();
-      if (now - this._lastScrollTime < 1000) return;
-      this._lastScrollTime = now;
-      var el = document.querySelector('[data-seg-idx="' + idx + '"]');
-      if (el && el.offsetParent !== null) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    },
-    seekTo(time) {
-      var player = document.getElementById('media-player');
-      if (!player) return;
-      player.currentTime = time;
-      player.play();
-    },
-    togglePlayPause() {
-      var player = document.getElementById('media-player');
-      if (!player) return;
-      if (player.paused) player.play(); else player.pause();
-    },
-    seekDelta(delta) {
-      var player = document.getElementById('media-player');
-      if (!player) return;
-      player.currentTime = Math.max(0, player.currentTime + delta);
     }
   });
 };
@@ -293,8 +252,14 @@ window.viewerPlayer = function(duration) {
       // No media: bring the segment at that time into view instead.
       var target = null;
       var segments = document.querySelectorAll('.segment[data-start]');
-      for (var i = 0; i < segments.length && parseFloat(segments[i].dataset.start) <= this.t; i++) target = segments[i];
-      if (target) target.scrollIntoView({ block: 'center' });
+      for (var i = 0; i < segments.length && parseFloat(segments[i].dataset.start) <= this.t; i++) {
+        // The lines of a hidden speaker cannot be scrolled to.
+        if (segments[i].offsetParent !== null) target = segments[i];
+      }
+      if (!target) return;
+      target.scrollIntoView({ block: 'center' });
+      // The transcript is a separate component.
+      window.dispatchEvent(new CustomEvent('transcript-line', { detail: Number(target.dataset.segIdx) }));
     },
     seekToPointer(event) {
       var box = event.currentTarget.getBoundingClientRect();

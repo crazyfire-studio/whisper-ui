@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import io
-from unittest.mock import MagicMock
+import re
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from tests.conftest import authed_test_client
+from tests.helpers.store import list_jobs
 from whisper_ui.core.models import Job, JobStatus, TranscriptResult
+from whisper_ui.storage import users_repo
+from whisper_ui.ui import labels as ui_labels
 from whisper_ui.web.api_auth import API_KEY_PREFIX, generate_api_key, hash_api_key, key_prefix
 from whisper_ui.web.app import create_app
 
@@ -70,36 +75,51 @@ def _create_api_key(db, user_id, name="test-key"):
     return raw_key
 
 
-class TestApiKeyManagement:
-    def test_create_key_requires_auth(self, anon_client):
-        resp = anon_client.post("/api/v1/keys", data={"name": "test"})
-        assert resp.status_code == 401
+def _key_id(db, raw_key):
+    return db.conn.execute("SELECT id FROM api_keys WHERE key_hash = ?", (hash_api_key(raw_key),)).fetchone()["id"]
 
-    def test_create_and_list_keys(self, client, db):
-        resp = client.post("/api/v1/keys", data={"name": "my-key"})
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["key"].startswith(API_KEY_PREFIX)
-        assert data["name"] == "my-key"
 
-        resp = client.get("/api/v1/keys")
-        assert resp.status_code == 200
-        keys = resp.json()["keys"]
-        assert len(keys) == 1
-        assert keys[0]["name"] == "my-key"
-        assert keys[0]["is_active"] is True
+def _get_missing_job(client, raw_key):
+    """404 when the key is accepted, 401 when it is not."""
+    return client.get(f"/api/v1/jobs/{'0' * 32}", headers={"Authorization": f"Bearer {raw_key}"})
 
-    def test_revoke_key(self, client, db):
-        client.post("/api/v1/keys", data={"name": "revoke-me"})
 
-        keys = client.get("/api/v1/keys").json()["keys"]
-        key_id = keys[0]["id"]
+class TestApiKeysPage:
+    def test_page_requires_login(self, anon_client):
+        resp = anon_client.get("/api-keys", follow_redirects=False)
+        assert resp.status_code == 302
+        assert resp.headers["location"].startswith("/login")
 
-        resp = client.delete(f"/api/v1/keys/{key_id}")
-        assert resp.status_code == 200
+    def test_create_rejects_a_cross_site_request(self, client, db):
+        resp = client.post("/api-keys", data={"name": "forged"}, headers={"Origin": "https://evil.example"})
+        assert resp.status_code == 403
+        assert db.conn.execute("SELECT COUNT(*) FROM api_keys").fetchone()[0] == 0
 
-        keys = client.get("/api/v1/keys").json()["keys"]
-        assert keys[0]["is_active"] is False
+    def test_a_created_key_is_shown_once_and_works(self, client, anon_client):
+        page = client.post("/api-keys", data={"name": "my-key"}).text
+        raw_key = re.search(rf"<code[^>]*>({API_KEY_PREFIX}[^<.]+)</code>", page).group(1)
+
+        listing = client.get("/api-keys").text
+        assert "my-key" in listing
+        assert raw_key not in listing
+        assert _get_missing_job(anon_client, raw_key).status_code == 404
+
+    def test_a_revoked_key_stops_working(self, client, anon_client, db, test_user):
+        raw_key = _create_api_key(db, test_user.id)
+
+        client.post(f"/api-keys/{_key_id(db, raw_key)}/revoke")
+
+        assert _get_missing_job(anon_client, raw_key).status_code == 401
+        assert ui_labels.API_KEYS_REVOKED in client.get("/api-keys").text
+
+    def test_another_users_key_is_neither_listed_nor_revocable(self, client, anon_client, db):
+        bob = users_repo.create_user(db.conn, "bob", "pass123")
+        raw_key = _create_api_key(db, bob.id, name="bobs-key")
+
+        client.post(f"/api-keys/{_key_id(db, raw_key)}/revoke")
+
+        assert "bobs-key" not in client.get("/api-keys").text
+        assert _get_missing_job(anon_client, raw_key).status_code == 404
 
 
 class TestApiTranscribe:
@@ -121,22 +141,55 @@ class TestApiTranscribe:
         )
         assert resp.status_code == 401
 
+    @staticmethod
+    def _transcribe(client, raw_key, filename="test.wav", content=b"\x00" * 1024):
+        return client.post(
+            "/api/v1/transcribe",
+            headers={"Authorization": f"Bearer {raw_key}"},
+            files={"file": (filename, io.BytesIO(content), "audio/wav")},
+            data={"language": "zh"},
+        )
+
     def test_transcribe_with_api_key(self, anon_client, db, test_user):
         raw_key = _create_api_key(db, test_user.id)
 
-        audio_content = b"\x00" * 1024
-        resp = anon_client.post(
-            "/api/v1/transcribe",
-            headers={"Authorization": f"Bearer {raw_key}"},
-            files={"file": ("test.wav", io.BytesIO(audio_content), "audio/wav")},
-            data={"language": "zh"},
-        )
-        # Enqueue will fail (mock redis), but auth should pass
-        assert resp.status_code in (200, 500)
-        if resp.status_code == 200:
-            data = resp.json()
-            assert "job_id" in data
-            assert data["status"] == "queued"
+        with patch("whisper_ui.web.routes.api.enqueue_pipeline") as enqueue:
+            resp = self._transcribe(anon_client, raw_key)
+
+        assert resp.status_code == 200
+        job = db.get_job(resp.json()["job_id"])
+        assert resp.json() == {"job_id": job.id, "status": "queued"}
+        assert (job.status, job.owner_id, job.filename) == (JobStatus.QUEUED, test_user.id, "test.wav")
+        assert Path(job.filepath).read_bytes() == b"\x00" * 1024
+        assert enqueue.call_args.args[0].id == job.id
+
+    def test_transcribe_reports_a_job_that_could_not_be_queued(self, anon_client, db, test_user):
+        raw_key = _create_api_key(db, test_user.id)
+
+        with patch("whisper_ui.web.routes.api.enqueue_pipeline", side_effect=RuntimeError("redis: secret")):
+            resp = self._transcribe(anon_client, raw_key)
+
+        assert resp.status_code == 500
+        assert "secret" not in resp.text
+        assert [job.status for job in list_jobs(db)] == [JobStatus.FAILED]
+
+    def test_transcribe_rejects_a_file_over_the_cap(self, app, anon_client, db, filestore, test_user):
+        app.state.settings = app.state.settings.model_copy(update={"max_upload_size": 100})
+        raw_key = _create_api_key(db, test_user.id)
+
+        resp = self._transcribe(anon_client, raw_key, content=b"\x00" * 101)
+
+        assert resp.status_code == 413
+        assert list_jobs(db) == []
+
+    def test_transcribe_reports_a_file_that_cannot_be_saved(self, anon_client, db, test_user):
+        raw_key = _create_api_key(db, test_user.id)
+
+        resp = self._transcribe(anon_client, raw_key, filename="a" * 300 + ".wav")
+
+        assert resp.status_code == 500
+        assert resp.json() == {"detail": "Failed to save the uploaded file"}
+        assert list_jobs(db) == []
 
     def test_transcribe_unsupported_format(self, anon_client, db, test_user):
         raw_key = _create_api_key(db, test_user.id)
@@ -191,6 +244,16 @@ class TestApiGetJob:
         assert "result" in data
         assert data["result"]["language"] == "zh"
 
+    def test_get_completed_job_without_its_transcript(self, anon_client, db, test_user):
+        raw_key = _create_api_key(db, test_user.id)
+        job = Job(status=JobStatus.COMPLETED, owner_id=test_user.id)
+        db.insert_job(job)
+
+        data = anon_client.get(f"/api/v1/jobs/{job.id}", headers={"Authorization": f"Bearer {raw_key}"}).json()
+
+        assert (data["status"], data["result"]) == ("completed", None)
+        assert data["error"]
+
     def test_get_failed_job(self, anon_client, db, test_user):
         raw_key = _create_api_key(db, test_user.id)
 
@@ -208,8 +271,6 @@ class TestApiGetJob:
 
     def test_get_job_owner_isolation(self, anon_client, db, test_user):
         """A user cannot see another user's job."""
-        from whisper_ui.storage import users_repo
-
         other_user = users_repo.create_user(db.conn, "bob", "pass123")
         raw_key = _create_api_key(db, test_user.id)
 
@@ -221,21 +282,3 @@ class TestApiGetJob:
             headers={"Authorization": f"Bearer {raw_key}"},
         )
         assert resp.status_code == 404
-
-
-class TestApiKeyRevocation:
-    def test_revoked_key_cannot_access(self, anon_client, db, test_user):
-        raw_key = _create_api_key(db, test_user.id)
-
-        # Revoke
-        db.conn.execute(
-            "UPDATE api_keys SET is_active = 0 WHERE key_hash = ?",
-            (hash_api_key(raw_key),),
-        )
-        db.conn.commit()
-
-        resp = anon_client.get(
-            "/api/v1/jobs/00000000000000000000000000000000",
-            headers={"Authorization": f"Bearer {raw_key}"},
-        )
-        assert resp.status_code == 401
