@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
 import pytest
@@ -49,6 +50,17 @@ def test_load_result_ignores_directory_named_result_json(filestore: FileStore, s
     """A directory squatting on the result path means "no result", not a crash."""
     (settings.output_dir / "jobdir" / "result.json").mkdir(parents=True)
     assert filestore.load_result("jobdir") is None
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_load_result_returns_none_when_the_job_directory_is_not_accessible(filestore: FileStore, settings: Settings):
+    job_dir = settings.output_dir / "locked"
+    job_dir.mkdir(parents=True)
+    job_dir.chmod(0)
+    try:
+        assert filestore.load_result("locked") is None
+    finally:
+        job_dir.chmod(0o700)
 
 
 def test_load_result_returns_none_on_truncated_json(filestore: FileStore, settings: Settings):

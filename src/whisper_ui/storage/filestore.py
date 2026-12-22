@@ -70,8 +70,6 @@ class FileStore:
 
     def load_result(self, job_id: str) -> TranscriptResult | None:
         path = self._output_dir / job_id / "result.json"
-        if not path.is_file():
-            return None
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
@@ -81,6 +79,8 @@ class FileStore:
                 logger.warning("result.json for job_id=%s is not a JSON object; treating as missing", job_id)
                 return None
             return TranscriptResult.from_dict(data)
+        except FileNotFoundError:
+            return None
         except (json.JSONDecodeError, TypeError, ValueError, OSError):
             # A corrupt/truncated result.json (legacy non-atomic write that was
             # interrupted, or an out-of-band edit) must degrade to the "no
