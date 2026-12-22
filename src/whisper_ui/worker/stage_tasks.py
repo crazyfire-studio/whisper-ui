@@ -126,10 +126,7 @@ def _banded_progress(
 ) -> ProgressCallback:
     """Wrap a throttled reporter so stages can emit local [0, 1] progress.
 
-    Each stage's local progress is linearly mapped into its global band using
-    the same formula as the single-process test orchestrator in
-    ``tests/helpers/orchestrator.py``, so a stage reports identically whether
-    driven by the production RQ DAG or that test helper.
+    Each stage's local progress is linearly mapped into its global band.
     """
     start, end = band
     span = end - start
@@ -150,9 +147,7 @@ def _execute_stage(
 ) -> dict[str, Any]:
     """Run a stage and convert non-timeout failures into ``PipelineError``.
 
-    Emits the same error shape ``finalize_failure`` already knows how to
-    classify — the contract shared with the single-process test orchestrator
-    in ``tests/helpers/orchestrator.py``.
+    Emits the error shape ``finalize_failure`` knows how to classify.
     """
     try:
         updated = stage.execute(context, on_progress=on_progress)
