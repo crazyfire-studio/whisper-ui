@@ -357,8 +357,11 @@ def _parse_response(raw: str, expected_idx: set[int]) -> dict[int, str]:
             raise ValueError("segments entry is not an object")
         idx = item.get("idx")
         text = item.get("text")
-        if not isinstance(idx, int) or not isinstance(text, str):
+        # bool is a subclass of int, so true would pass for 1.
+        if isinstance(idx, bool) or not isinstance(idx, int) or not isinstance(text, str):
             raise ValueError("segments entry has invalid idx/text")
+        if idx in result:
+            raise ValueError(f"segments entry repeats idx {idx}")
         result[idx] = text
 
     if set(result.keys()) != expected_idx:

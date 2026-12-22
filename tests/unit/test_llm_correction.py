@@ -448,6 +448,8 @@ def test_fallback_when_segments_key_missing():
     "bad_payload",
     [
         '{"segments": [{"idx": "0", "text": "x"}]}',  # idx not int
+        '{"segments": [{"idx": false, "text": "x"}]}',  # bool is not an idx
+        '{"segments": [{"idx": 0, "text": "x"}, {"idx": 0, "text": "y"}]}',  # repeated idx
         '{"segments": [{"idx": 0}]}',  # missing text
         '{"segments": [[0, "x"]]}',  # not dict entries
         '{"segments": "not-a-list"}',  # segments wrong outer type

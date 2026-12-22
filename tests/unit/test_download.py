@@ -11,6 +11,7 @@ from whisper_ui.core.constants import GDRIVE_SOCKET_TIMEOUT, YT_DLP_MAX_HEIGHT
 from whisper_ui.core.exceptions import DownloadError
 from whisper_ui.core.ytdlp_logging import YtDlpLogger
 from whisper_ui.pipeline.download import _MAX_DOWNLOAD_ATTEMPTS, DownloadStage
+from whisper_ui.storage.filestore import FileStore
 
 
 class TestDownloadStageNoOp:
@@ -564,6 +565,11 @@ class TestDownloadStageImportError:
                 stage.execute(context)
 
 
+def _write(path: Path) -> str:
+    path.write_bytes(b"media")
+    return str(path)
+
+
 class TestGoogleDriveDownload:
     @pytest.fixture
     def download_dir(self, tmp_path: Path) -> Path:
@@ -580,8 +586,6 @@ class TestGoogleDriveDownload:
         }
 
     def test_successful_gdrive_download(self, context, download_dir):
-        resolved_file = str(download_dir / "meeting_recording.m4a")
-
         def mock_download(url, output, **kwargs):
             out_path = Path(output)
             if out_path.is_dir():
@@ -596,8 +600,25 @@ class TestGoogleDriveDownload:
             stage = DownloadStage()
             result = stage.execute(context)
 
-        assert result["input_path"] == resolved_file
+        assert result["input_path"] == str(download_dir / "video.m4a")
         assert result["video_title"] == "meeting_recording"
+        # The viewer and the shared page look the media up by the job alone.
+        filestore = FileStore(upload_dir=download_dir.parent, output_dir=download_dir.parent / "outputs")
+        assert filestore.get_source_media_path(download_dir.name) == download_dir / "video.m4a"
+
+    def test_retry_replaces_the_media_of_the_previous_attempt(self, context, download_dir):
+        """The file behind a Drive link can be replaced by one of another type."""
+        filestore = FileStore(upload_dir=download_dir.parent, output_dir=download_dir.parent / "outputs")
+        for name in ("recording.mp4", "recording.m4a", "recording.mp4"):
+            mock_gdown = MagicMock()
+            mock_gdown.download = lambda url, output, name=name, **kwargs: _write(Path(output) / name)
+            with patch.dict("sys.modules", {"gdown": mock_gdown}):
+                result = DownloadStage().execute(dict(context))
+
+            media_path = download_dir / f"video{Path(name).suffix}"
+            assert result["input_path"] == str(media_path)
+            assert list(download_dir.glob("video.*")) == [media_path]
+            assert filestore.get_source_media_path(download_dir.name) == media_path
 
     def test_gdrive_progress_callback(self, context, download_dir):
         def mock_download(url, output, **kwargs):
@@ -723,7 +744,7 @@ class TestGoogleDriveDownload:
             stage = DownloadStage(max_file_size=1024)
             result = stage.execute(context)
 
-        assert result["input_path"] == str(download_dir / "audio.mp3")
+        assert result["input_path"] == str(download_dir / "video.mp3")
 
     def test_gdrive_size_cap_disabled_by_default(self, context, download_dir):
         def mock_download(url, output, **kwargs):
@@ -738,7 +759,7 @@ class TestGoogleDriveDownload:
             stage = DownloadStage()
             result = stage.execute(context)
 
-        assert result["input_path"] == str(download_dir / "audio.mp3")
+        assert result["input_path"] == str(download_dir / "video.mp3")
 
     @staticmethod
     def _chunked_gdown(name: str, payload: bytes, *, declare_length: bool, chunk: int = 10) -> tuple[MagicMock, list]:
@@ -782,7 +803,7 @@ class TestGoogleDriveDownload:
         mock_gdown, calls = self._chunked_gdown("audio.mp3", b"x" * 50, declare_length=True)
         with patch.dict("sys.modules", {"gdown": mock_gdown}):
             result = DownloadStage(max_file_size=50).execute(context)
-        assert result["input_path"] == str(download_dir / "audio.mp3")
+        assert result["input_path"] == str(download_dir / "video.mp3")
         assert calls[0]["timeout"] == GDRIVE_SOCKET_TIMEOUT
 
     def test_gdrive_failure_removes_the_partial_file(self, context, download_dir):
