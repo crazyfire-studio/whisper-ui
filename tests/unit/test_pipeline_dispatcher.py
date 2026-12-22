@@ -1256,6 +1256,40 @@ def test_retry_during_a_failed_save_keeps_the_new_attempt_intact(monkeypatch, tm
     assert PipelineContextStore(redis, job.id).load()["input_path"] == job.filepath
 
 
+def test_partial_enqueue_stops_the_sub_jobs_already_queued(monkeypatch, tmp_path):
+    """The caller marks the job FAILED, so stages queued before the error must not run."""
+    from rq import Queue
+
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    redis = fakeredis.FakeRedis()
+    job = Job(
+        id="job-partial",
+        filename="m.mp3",
+        filepath=str(tmp_path / "m.mp3"),
+        status=JobStatus.QUEUED,
+        enable_diarization=False,
+    )
+    real_enqueue = Queue.enqueue
+    queued: list[RQJob] = []
+
+    def _enqueue(self, func, *args, **kwargs):
+        if func.__name__ == "run_assign_speakers":
+            raise ConnectionError("redis went away")
+        queued.append(real_enqueue(self, func, *args, **kwargs))
+        return queued[-1]
+
+    monkeypatch.setattr(Queue, "enqueue", _enqueue)
+
+    with pytest.raises(ConnectionError):
+        enqueue_pipeline(job, redis=redis, settings=_build_settings(ollama=""), filestore=_build_filestore(tmp_path))
+
+    assert [_stage_func(sub) for sub in queued] == ["run_preprocess", "run_transcribe_align"]
+    assert all(RQJob.fetch(sub.id, connection=redis).is_canceled for sub in queued)
+    # A stage a worker had already started is fenced off by the generation.
+    assert pd._current_generation(redis, job.id) > queued[0].meta["generation"]
+
+
 def test_stale_finalize_success_short_circuits_after_retry(monkeypatch, tmp_path):
     """Symmetric regression for R2-1: a stale attempt-1 success callback
     must not flip attempt 2's Job row to COMPLETED or persist a stale

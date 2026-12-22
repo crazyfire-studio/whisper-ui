@@ -133,7 +133,7 @@ def cancel_remaining_subjobs(
     redis: Redis,
     sibling_ids: list[str],
     *,
-    exclude: str,
+    exclude: str | None = None,
 ) -> None:
     """Stop every sub-job in ``sibling_ids`` except the one named ``exclude``.
 
@@ -163,9 +163,8 @@ def cancel_remaining_subjobs(
     keeps going so one stuck sibling cannot block the others. A sibling
     that keeps running after this returns (the SimpleWorker case above,
     or a forked worker mid-native-call) wastes its worker slot but
-    cannot corrupt state: ``finalize_failure`` bumps the generation
-    right after marking the parent FAILED, so every gated write from
-    the zombie stage is rejected.
+    cannot corrupt state: the callers bump the generation, so every gated
+    write from the zombie stage is rejected.
     """
     from rq.job import Job as RQJob
     from rq.job import JobStatus as RQJobStatus

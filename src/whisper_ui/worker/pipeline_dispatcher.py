@@ -162,6 +162,20 @@ def _refresh_pipeline_state_ttl(redis: Redis, parent_job_id: str) -> None:
     PipelineContextStore(redis, parent_job_id).refresh_ttl()
 
 
+def _abandon_enqueue(redis: Redis, parent_job_id: str, enqueued: list[RQJob]) -> None:
+    """Stop the sub-jobs of a pipeline that could not be enqueued completely.
+
+    Best effort: Redis is the likely reason the enqueue failed. The caller
+    re-raises the original error either way.
+    """
+    try:
+        _bump_generation(redis, parent_job_id)
+        cancel_remaining_subjobs(redis, [sub.id for sub in enqueued])
+        PipelineContextStore(redis, parent_job_id).delete()
+    except Exception:
+        logger.warning("Could not stop the partial pipeline of job %s", parent_job_id, exc_info=True)
+
+
 def adjust_subjob_timeouts(
     redis: Redis,
     parent_job_id: str,
@@ -338,9 +352,13 @@ def enqueue_pipeline(
             kwargs["depends_on"] = depends_on
         if is_final:
             kwargs["on_success"] = success_cb
-        sub = queues[queue_name].enqueue(func, job.id, **kwargs)
-        enqueued.append(sub)
-        _record_subjob(redis, job.id, generation, sub.id)
+        try:
+            sub = queues[queue_name].enqueue(func, job.id, **kwargs)
+            enqueued.append(sub)
+            _record_subjob(redis, job.id, generation, sub.id)
+        except Exception:
+            _abandon_enqueue(redis, job.id, enqueued)
+            raise
         return sub
 
     # Build the DAG. Note the "is_final" flag is only true on the very last
