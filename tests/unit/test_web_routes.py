@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 import re
 from unittest.mock import MagicMock, patch
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from tests.conftest import authed_test_client, flash_messages
 from tests.helpers.store import list_jobs, save_upload
-from whisper_ui.core.constants import MAX_BATCH_SIZE, MULTIPART_HEADROOM_BYTES
+from whisper_ui.core.constants import DEFAULT_JOBS_PER_PAGE, MAX_BATCH_SIZE, MULTIPART_HEADROOM_BYTES
 from whisper_ui.core.languages import BREEZE_MODEL, FALLBACK_WHISPER_MODEL, LANGUAGE_LABELS
 from whisper_ui.core.models import Job, JobStatus, Segment, TranscriptResult
 from whisper_ui.ui import labels as ui_labels
@@ -216,6 +218,24 @@ class TestDashboardRoutes:
     def test_dashboard_active_fragment(self, client):
         resp = client.get("/dashboard/active")
         assert resp.status_code == 200
+
+    @pytest.mark.parametrize("path", ["/", "/dashboard/active"])
+    def test_home_describes_one_moment_when_a_job_finishes_while_redis_answers(self, client, db, path):
+        job = Job(filename="finishing.mp3", status=JobStatus.PROCESSING)
+        db.insert_job(job)
+
+        async def _to_thread(*args):
+            job.status = JobStatus.COMPLETED
+            db.update_job(job)
+            return {}
+
+        with patch("whisper_ui.web.routes.dashboard.asyncio.to_thread", _to_thread):
+            html = client.get(path).text
+
+        assert db.get_job(job.id).status == JobStatus.COMPLETED
+        assert f'id="dashboard-active-{job.id}"' in html
+        assert ui_labels.HOME_ACTIVE_COUNT.format(count=1) in html
+        assert ui_labels.DASHBOARD_RECENT_SECTION not in html
 
     def test_dashboard_polls_slowly_when_idle(self, client, db):
         resp = client.get("/")
@@ -466,20 +486,10 @@ class TestDashboardRoutes:
 
         assert '<div id="home-strip" class="contents">' in html
 
-    def test_dashboard_active_created_at_is_valid_alpine(self, client, db):
-        """Regression: |tojson wrapped the ISO timestamp in literal double
-        quotes, terminating the double-quoted x-data attribute early. The
-        value must be a single-quoted JS literal instead."""
-        db.insert_job(Job(filename="active.mp3", status=JobStatus.PROCESSING, language="zh"))
-        resp = client.get("/dashboard/active")
-        assert resp.status_code == 200
-        assert "createdAt: '" in resp.text
-        assert 'createdAt: "' not in resp.text
-
 
 class TestUploadRoutes:
     def test_upload_page(self, client):
-        resp = client.get("/upload")
+        resp = client.get("/")
         assert resp.status_code == 200
         assert ui_labels.UPLOAD_HEADER in resp.text
 
@@ -491,26 +501,26 @@ class TestUploadRoutes:
         assert ui_labels.UPLOAD_MODEL_BREEZE_HINT in html
 
     def test_upload_page_defaults_to_files_tab(self, client):
-        resp = client.get("/upload")
+        resp = client.get("/")
         assert resp.status_code == 200
         assert "tab: 'files'" in resp.text
 
     def test_upload_page_selects_url_tab_from_mode_query(self, client):
-        resp = client.get("/upload?mode=url")
+        resp = client.get("/?mode=url")
 
         assert resp.status_code == 200
         assert "tab: 'url'" in resp.text
 
     def test_upload_page_folder_mode_lands_on_files_tab(self, client):
-        # Folders share the files drop zone now; older /upload?mode=folder
-        # links must still open it.
-        resp = client.get("/upload?mode=folder")
+        # Folders share the files drop zone now; older links with this mode
+        # must still open it.
+        resp = client.get("/?mode=folder")
 
         assert resp.status_code == 200
         assert "tab: 'files'" in resp.text
 
     def test_upload_page_sends_files_through_one_named_input(self, client):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         assert html.count('name="files"') == 1
         folder_input = re.search(r'<input type="file" id="upload-folder"[^>]*>', html, re.S).group(0)
@@ -528,7 +538,7 @@ class TestUploadRoutes:
     def test_upload_page_file_pickers_are_reachable_by_keyboard(self, client):
         """WCAG 2.1.1: each picker's input sits inside its label and stays focusable;
         display:none (class "hidden") would take it out of the tab order."""
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         for input_id in ("upload-files", "upload-folder"):
             picker = re.search(rf'<label class="btn[^"]*">(?:(?!</label>).)*id="{input_id}"[^>]*>', html, re.S)
@@ -538,13 +548,13 @@ class TestUploadRoutes:
             assert 'class="hidden"' not in field
 
     def test_upload_page_states_the_limits_before_upload(self, client, settings):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         assert f"一次最多 {MAX_BATCH_SIZE} 個" in html
         assert f"maxBatch: {MAX_BATCH_SIZE}," in html
 
     def test_upload_progress_is_shown_in_place_with_a_cancel(self, client):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         assert ui_labels.UPLOAD_CANCEL in html
         assert "cancelUpload()" in html
@@ -552,14 +562,14 @@ class TestUploadRoutes:
     def test_upload_page_falls_back_to_files_for_unknown_mode(self, client):
         """An unrecognised mode is a UX hint, not a hard error — fall back
         to the files tab rather than 4xx."""
-        resp = client.get("/upload?mode=bogus")
+        resp = client.get("/?mode=bogus")
         assert resp.status_code == 200
         assert "tab: 'files'" in resp.text
 
     def test_upload_page_renders_invalid_content_error(self, client):
         """The invalid_content redirect must render its message, not an empty
         alert (the template previously had no branch for this error code)."""
-        resp = client.get("/upload?error=invalid_content&name=evil.mp3")
+        resp = client.get("/?error=invalid_content&name=evil.mp3")
         assert resp.status_code == 200
         assert "不是有效的音訊或影片" in resp.text
         assert "evil.mp3" in resp.text
@@ -580,6 +590,59 @@ class TestJobsRoutes:
 
         offloaded = re.findall(r"to_thread\(\s*db\.\w+", inspect.getsource(jobs_module))
         assert offloaded == [], f"DB calls must stay on the event loop, found offloaded: {offloaded}"
+
+    @pytest.mark.parametrize(
+        "path", ["/", "/dashboard/active", "/jobs", "/jobs/list", "/viewer/{id}", "/viewer/{id}/progress"]
+    )
+    def test_progress_is_read_off_the_event_loop(self, client, db, path):
+        """A Redis stall must hold up one request, not every request of the process."""
+        job = Job(filename="running.mp3", status=JobStatus.PROCESSING)
+        db.insert_job(job)
+        on_event_loop = []
+
+        def _get_progress_batch(_redis, _job_ids):
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                on_event_loop.append(False)
+            else:
+                on_event_loop.append(True)
+            return {}
+
+        with patch("whisper_ui.worker.progress.RedisProgressReporter.get_progress_batch", _get_progress_batch):
+            assert client.get(path.format(id=job.id)).status_code == 200
+
+        assert on_event_loop == [False]
+
+    @pytest.mark.parametrize(
+        ("status", "query", "polls"),
+        [
+            (JobStatus.QUEUED, "", True),
+            (JobStatus.PROCESSING, "", True),
+            (JobStatus.PROCESSING, "completed", True),
+            (JobStatus.COMPLETED, "completed", False),
+            (JobStatus.FAILED, "", False),
+        ],
+    )
+    def test_job_list_polls_only_while_the_user_has_an_active_job(self, client, db, status, query, polls):
+        db.insert_job(Job(filename="a.mp3", status=status))
+        db.insert_job(Job(filename="other-user.mp3", status=JobStatus.PROCESSING, owner_id=999))
+
+        html = client.get(f"/jobs/list?status={query}").text
+
+        assert ("every 3s" in html) is polls
+
+    @pytest.mark.parametrize(("query", "matching"), [("", 2), ("completed", 1)])
+    def test_job_list_pages_count_only_the_filtered_jobs(self, client, db, query, matching):
+        for _ in range(DEFAULT_JOBS_PER_PAGE):
+            db.insert_job(Job(filename="a.mp3", status=JobStatus.COMPLETED))
+        db.insert_job(Job(filename="b.mp3", status=JobStatus.COMPLETED))
+        db.insert_job(Job(filename="c.mp3", status=JobStatus.FAILED))
+
+        html = client.get(f"/jobs/list?status={query}").text
+
+        count = DEFAULT_JOBS_PER_PAGE + matching
+        assert ui_labels.JOBS_PAGE_INFO.format(current=1, total=2, count=count) in html
 
     def test_jobs_page_empty(self, client):
         resp = client.get("/jobs")
@@ -906,6 +969,22 @@ class TestJobsRoutes:
         assert resp.status_code == 204
         assert db.get_job(job.id) is None
 
+    def test_delete_succeeds_when_redis_is_down(self, client, app, db, filestore):
+        """The row and files are gone by then, so the client must not put the job back."""
+        app.state.redis.delete.side_effect = RedisConnectionError("redis down")
+        single, bulk, batch = (_create_completed_job(db, filestore) for _ in range(3))
+        batch.batch_id = "f" * 32
+        db.update_job(batch)
+
+        responses = [
+            client.delete(f"/jobs/{single.id}"),
+            client.post("/jobs/bulk/delete", data={"job_ids": bulk.id}),
+            client.delete(f"/jobs/batch/{batch.batch_id}"),
+        ]
+
+        assert [resp.status_code for resp in responses] == [204, 204, 204]
+        assert list_jobs(db) == []
+
     def test_delete_nonexistent_job(self, client):
         resp = client.delete("/jobs/00000000000000000000000000000000")
         assert resp.status_code == 404
@@ -1126,14 +1205,14 @@ class TestJobsRoutes:
         src = Job(filename="gone.mp3", status=JobStatus.COMPLETED, language="zh")
         src.result_path = str(filestore.save_result(src.id, result))
         db.insert_job(src)
-        before = db.count_jobs()
+        before = len(list_jobs(db))
 
         with patch("whisper_ui.web.routes.jobs.enqueue_pipeline") as mock_enqueue:
             resp = client.post(f"/jobs/{src.id}/re-transcribe", data={"language": "zh", "model_name": "large-v3"})
 
         assert resp.status_code == 409
         mock_enqueue.assert_not_called()
-        assert db.count_jobs() == before
+        assert len(list_jobs(db)) == before
 
     def test_re_transcribe_url_job_skips_copy_and_reenqueues(self, client, db, filestore):
         result = TranscriptResult(segments=[], language="zh", duration=60.0)
@@ -1175,7 +1254,9 @@ class TestJobsRoutes:
         ):
             resp = client.post(f"/jobs/{src.id}/re-transcribe", data={"language": "zh", "model_name": "large-v3"})
 
-        assert resp.status_code == 204
+        # The dialog shows this text instead of reporting a new version.
+        assert resp.status_code == 503
+        assert resp.text == ui_labels.UPLOAD_ENQUEUE_FAILED
         # The original is untouched; only the new version flips to FAILED with a
         # generic, leak-free message.
         assert db.get_job(src.id).status == JobStatus.COMPLETED
@@ -1319,7 +1400,7 @@ class TestJobsRoutes:
     def test_delete_job_removes_row_and_logs_when_filestore_fails(self, client, db, filestore, caplog):
         """Row-first delete (C5): the row is removed atomically first to close
         the delete/retry TOCTOU. If the subsequent file reclaim fails, the row
-        stays gone and the orphan is logged for manual/retention cleanup —
+        stays gone and the orphan is logged for manual cleanup —
         the deliberate trade of a rare orphan over acting on a live job.
         """
         import logging as _logging
@@ -2185,29 +2266,73 @@ class TestUploadPost:
         """A disk write failure on one file degrades to a per-file skip (like
         the content/size checks), not a 500 that aborts the whole batch and
         strands the already-queued files."""
-        calls = {"n": 0}
-
-        async def _fake_stream(uploaded_file, dest, max_size):
-            calls["n"] += 1
-            if calls["n"] == 2:
-                raise OSError("disk full")
-            dest.write_bytes(b"ID3 fake audio")
-            return True
-
         files = [
             ("files", ("good.mp3", b"ID3 good audio", "audio/mpeg")),
-            ("files", ("bad.mp3", b"ID3 also audio", "audio/mpeg")),
+            # Longer than the 255 bytes a file name may have on common file systems.
+            ("files", ("a" * 300 + ".mp3", b"ID3 also audio", "audio/mpeg")),
+            ("files", ("good-too.mp3", b"ID3 good audio", "audio/mpeg")),
         ]
-        with (
-            patch("whisper_ui.web.routes.upload.enqueue_pipeline") as mock_enqueue,
-            patch("whisper_ui.web.routes.upload._stream_to_file", side_effect=_fake_stream),
-        ):
+        with patch("whisper_ui.web.routes.upload.enqueue_pipeline") as mock_enqueue:
             resp = self._upload(client, files=files)
 
         assert resp.status_code == 303  # success path, not a 500
-        assert mock_enqueue.call_count == 1
+        assert mock_enqueue.call_count == 2
         jobs = list_jobs(db)
-        assert len(jobs) == 1 and jobs[0].filename == "good.mp3"
+        assert {job.filename for job in jobs} == {"good.mp3", "good-too.mp3"}
+        # Retention finds directories through the job rows, so it would never reclaim one left here.
+        assert {path.name for path in app.state.settings.upload_dir.iterdir()} == {job.id for job in jobs}
+
+    def test_upload_goes_on_when_a_received_file_cannot_be_read(self, client, db):
+        """Large uploads are spooled to disk, so reading one back can fail too."""
+        from starlette.datastructures import UploadFile
+
+        real_read = UploadFile.read
+
+        async def _read(upload, size=-1):
+            if upload.filename == "bad.mp3":
+                raise OSError("I/O error")
+            return await real_read(upload, size)
+
+        files = [("files", (name, b"ID3 audio", "audio/mpeg")) for name in ("one.mp3", "bad.mp3", "two.mp3")]
+        with (
+            patch("whisper_ui.web.routes.upload.enqueue_pipeline"),
+            patch.object(UploadFile, "read", _read),
+        ):
+            assert self._upload(client, files=files).status_code == 303
+
+        assert {job.filename for job in list_jobs(db)} == {"one.mp3", "two.mp3"}
+
+    def test_upload_without_javascript_says_which_file_could_not_be_saved(self, client, filestore):
+        with patch.object(filestore, "prepare_upload_dir", side_effect=OSError("disk full")):
+            resp = self._upload(client)
+
+        page = client.get(resp.headers["location"])
+        assert ui_labels.UPLOAD_SAVE_FAILED.format(name="test.mp3") in page.text
+
+    def test_upload_goes_on_when_a_job_directory_cannot_be_created(self, client, db, filestore):
+        real_prepare, calls = filestore.prepare_upload_dir, []
+
+        def _prepare(job_id):
+            calls.append(job_id)
+            if len(calls) == 1:
+                raise OSError("disk full")
+            return real_prepare(job_id)
+
+        files = [("files", (name, b"ID3 audio", "audio/mpeg")) for name in ("first.mp3", "second.mp3")]
+        with (
+            patch("whisper_ui.web.routes.upload.enqueue_pipeline"),
+            patch.object(filestore, "prepare_upload_dir", side_effect=_prepare),
+        ):
+            assert self._upload(client, files=files).status_code == 303
+            assert [job.filename for job in list_jobs(db)] == ["second.mp3"]
+
+            calls.clear()
+            urls = "https://youtu.be/dQw4w9WgXcQ\nhttps://youtu.be/9bZkp7q19f0"
+            data = {"url": urls, "language": "zh", "model_name": "large-v3"}
+            resp = client.post("/upload/url", data=data, follow_redirects=False)
+
+        assert resp.status_code == 303
+        assert len([job for job in list_jobs(db) if job.source_url]) == 1
 
     def test_upload_clamps_diarization_and_llm_when_unavailable(self, client, db, app):
         # Force neither hf_token nor ollama_base_url, so both opt-in flags must
@@ -2298,15 +2423,13 @@ class TestUploadPost:
         # '&' in filename must be percent-encoded, not split the query string
         assert "evil%26limit%3D1.mp3" in location
 
-    def test_upload_too_large_cleans_up_partial_file(self, client, app, filestore):
+    def test_upload_too_large_leaves_no_directory_behind(self, client, app, filestore):
         app.state.settings = app.state.settings.model_copy(update={"max_upload_size": 5})
         files = [("files", ("big.mp3", b"x" * 10, "audio/mpeg"))]
         with patch("whisper_ui.web.routes.upload.enqueue_pipeline"):
             resp = self._upload(client, files=files)
         assert resp.status_code == 303
-        # Verify no partial files remain in upload dir
-        upload_files = list(filestore._upload_dir.rglob("big.mp3"))
-        assert upload_files == []
+        assert list(filestore._upload_dir.iterdir()) == []
 
     def test_upload_unsupported_format_redirects(self, client):
         files = [("files", ("document.pdf", b"fake pdf", "application/pdf"))]
@@ -2440,33 +2563,33 @@ class TestUploadRequestSizeLimit:
         assert resp.headers["location"].startswith("/login")
 
     def test_language_options_say_when_to_pick_chinese_or_auto(self, client):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         for code in ("zh", "auto"):
             assert f">{ui_labels.UPLOAD_LANGUAGE_OPTIONS[code]}</option>" in html
         assert "data-tip=" not in html
 
     def test_language_select_is_named_by_a_visible_label(self, client):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         assert '<label class="select-chip" for="upload-language">' in html
         assert '<select id="upload-language" name="language">' in html
 
     def test_upload_settings_are_labelled_checkboxes(self, client):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         for name in ("enable_diarization", "convert_to_traditional", "llm_correction_enabled"):
             assert re.search(rf'<label class="toggle-chip">\s*<input type="checkbox" name="{name}"', html)
 
     def test_upload_page_has_no_scene_presets(self, client):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         assert "applyPreset" not in html
 
     def test_upload_page_states_why_a_setting_is_unavailable(self, client, app):
         app.state.settings = app.state.settings.model_copy(update={"hf_token": "", "ollama_base_url": ""})
 
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         assert re.search(r'name="enable_diarization"[^>]*\sdisabled', html)
         assert re.search(r'name="llm_correction_enabled"[^>]*\sdisabled', html)
@@ -2476,7 +2599,7 @@ class TestUploadRequestSizeLimit:
     def test_upload_page_ties_each_unavailable_reason_to_its_setting(self, client, app):
         app.state.settings = app.state.settings.model_copy(update={"hf_token": "", "ollama_base_url": ""})
 
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         for field, reason_id in (
             ("enable_diarization", "diarization-unavailable"),
@@ -2486,14 +2609,14 @@ class TestUploadRequestSizeLimit:
             assert f'id="{reason_id}"' in html
 
     def test_speaker_count_offers_auto_and_every_allowed_count(self, client):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         select = re.search(r'<select id="upload-num-speakers" name="num_speakers".*?</select>', html, re.S).group(0)
         values = re.findall(r'<option value="(\d+)"', select)
         assert values == [str(n) for n in range(MAX_NUM_SPEAKERS + 1)]
 
     def test_upload_page_exposes_both_caps_to_the_form(self, client, settings):
-        resp = client.get("/upload")
+        resp = client.get("/")
         assert f"maxFileSize: {settings.max_upload_size}," in resp.text
         assert f"maxRequestSize: {settings.max_upload_request_size}," in resp.text
         assert "multipartHeadroom: 1048576," in resp.text

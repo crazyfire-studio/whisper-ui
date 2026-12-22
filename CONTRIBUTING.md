@@ -37,6 +37,23 @@ pre-commit install
    uv run pytest -m visual        # visual tests (require: playwright install chromium)
    ```
 
+   While you work, run the lint and tests of the area you change. Run the
+   integration or visual tests when you change a contract between modules or the
+   rendered pages. CI runs everything.
+
+   The integration tests that need a real Redis are skipped unless
+   `REDIS_TEST_URL` is set. Give them a Redis database of their own: they refuse
+   one that holds keys and flush it afterwards.
+
+   ```bash
+   docker run --rm -d --name whisper-ui-test-redis -p 127.0.0.1:6399:6379 redis:7.4-alpine
+   REDIS_TEST_URL=redis://127.0.0.1:6399/15 uv run pytest -m integration
+   docker stop whisper-ui-test-redis
+   ```
+
+   Add a test when it protects behavior or a known regression that no existing
+   test covers.
+
 5. Submit a pull request with a clear description of:
    - What the change does and why
    - Impact on existing functionality

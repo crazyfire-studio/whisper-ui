@@ -29,7 +29,7 @@
     <ul class="menu gap-1 px-2">
       <li>
         <a href="/"
-           :class="{ 'menu-active': $store.nav.activePage === 'dashboard' }"
+           class="{{ 'menu-active' if active_page == 'dashboard' }}"
            title="{{ labels.NAV_DASHBOARD }}">
           {{ icon_home("w-5 h-5 shrink-0") }}
           <span class="sidebar-label sr-only lg:not-sr-only">{{ labels.NAV_DASHBOARD }}</span>
@@ -37,7 +37,7 @@
       </li>
       <li>
         <a href="/jobs"
-           :class="{ 'menu-active': $store.nav.activePage === 'jobs' }"
+           class="{{ 'menu-active' if active_page == 'jobs' }}"
            title="{{ labels.NAV_JOBS }}">
           {{ icon_list("w-5 h-5 shrink-0") }}
           <span class="sidebar-label sr-only lg:not-sr-only">{{ labels.NAV_JOBS }}</span>
@@ -45,7 +45,7 @@
       </li>
       <li>
         <a href="/api-keys"
-           :class="{ 'menu-active': $store.nav.activePage === 'api_keys' }"
+           class="{{ 'menu-active' if active_page == 'api_keys' }}"
            title="{{ labels.NAV_API_KEYS }}">
           {{ icon_key("w-5 h-5 shrink-0") }}
           <span class="sidebar-label sr-only lg:not-sr-only">{{ labels.NAV_API_KEYS }}</span>
@@ -54,7 +54,7 @@
       {% if request.state and request.state.user and request.state.user.is_admin %}
       <li>
         <a href="/admin/users"
-           :class="{ 'menu-active': $store.nav.activePage === 'admin_users' }"
+           class="{{ 'menu-active' if active_page == 'admin_users' }}"
            title="{{ labels.ADMIN_NAV_USERS }}">
           {{ icon_list("w-5 h-5 shrink-0") }}
           <span class="sidebar-label sr-only lg:not-sr-only">{{ labels.ADMIN_NAV_USERS }}</span>
@@ -62,7 +62,7 @@
       </li>
       <li>
         <a href="/admin/jobs"
-           :class="{ 'menu-active': $store.nav.activePage === 'admin_jobs' }"
+           class="{{ 'menu-active' if active_page == 'admin_jobs' }}"
            title="{{ labels.ADMIN_NAV_JOBS }}">
           {{ icon_list("w-5 h-5 shrink-0") }}
           <span class="sidebar-label sr-only lg:not-sr-only">{{ labels.ADMIN_NAV_JOBS }}</span>

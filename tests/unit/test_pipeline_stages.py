@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 from itertools import pairwise
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -199,7 +200,7 @@ class TestTranscribeStage:
     def test_progress_callback_clamps_out_of_range_percent(self):
         """whisperx has previously emitted slightly-over-100 percent values
         in edge cases; the adapter must clamp instead of overflowing past
-        the stage band end and confusing the orchestrator weight maths.
+        the stage band end and confusing the stage weight maths.
         """
         stage = TranscribeStage(model_name="base", device="cpu")
 
@@ -526,12 +527,17 @@ class TestDiarizeStage:
         for the whole diarize stage. Confirm consecutive heartbeat ticks
         produce distinct progress values so users see visible motion.
         """
-        import time as time_module
+        stage = DiarizeStage(hf_token="test-token", device="cpu", heartbeat_interval=0.01)
+        progress_calls: list[tuple[float, str]] = []
+        two_ticks = threading.Event()
 
-        stage = DiarizeStage(hf_token="test-token", device="cpu", heartbeat_interval=1)
+        def _on_progress(progress, message):
+            progress_calls.append((progress, message))
+            if sum("已執行" in m for _, m in progress_calls) == 2:
+                two_ticks.set()
 
         def _slow_diarize(**_kwargs):
-            time_module.sleep(2.5)
+            assert two_ticks.wait(timeout=10)
             return "diarize_segments"
 
         mock_pipeline_cls = MagicMock()
@@ -539,21 +545,13 @@ class TestDiarizeStage:
         mock_diarize_module = MagicMock()
         mock_diarize_module.DiarizationPipeline = mock_pipeline_cls
 
-        progress_calls: list[tuple[float, str]] = []
         with patch.dict("sys.modules", {"whisperx.diarize": mock_diarize_module, "whisperx": MagicMock()}):
-            stage.execute(
-                {"audio_path": "/tmp/test.wav", "duration": 600.0},
-                on_progress=lambda p, m: progress_calls.append((p, m)),
-            )
+            stage.execute({"audio_path": "/tmp/test.wav", "duration": 600.0}, on_progress=_on_progress)
 
         heartbeat_progress = [p for p, m in progress_calls if "已執行" in m]
-        assert len(heartbeat_progress) >= 1
-        # Progress is strictly greater than the stage-start value (0.2), and
-        # if there are multiple ticks they are monotonically non-decreasing.
-        assert all(p > _HEARTBEAT_PROGRESS_START for p in heartbeat_progress)
-        assert all(p < _HEARTBEAT_PROGRESS_CAP for p in heartbeat_progress)
-        for earlier, later in pairwise(heartbeat_progress):
-            assert later >= earlier
+        assert len(heartbeat_progress) >= 2
+        assert all(_HEARTBEAT_PROGRESS_START < p < _HEARTBEAT_PROGRESS_CAP for p in heartbeat_progress)
+        assert all(later > earlier for earlier, later in pairwise(heartbeat_progress))
         # Folded in from the removed twin sleep test: the stage still ends
         # with the genuine DIARIZE_DONE completion call.
         assert progress_calls[-1] == (1.0, DIARIZE_DONE)

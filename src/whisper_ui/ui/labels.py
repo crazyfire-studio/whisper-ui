@@ -39,8 +39,6 @@ HOME_ALL_TRANSCRIPTS = "全部逐字稿"
 HOME_EMPTY = "轉錄完成的逐字稿會出現在這裡"
 # Indexed by date.weekday(): Monday is 0.
 WEEKDAYS: tuple[str, ...] = ("一", "二", "三", "四", "五", "六", "日")
-DASHBOARD_HERO_ETA = "預估剩餘約 {minutes} 分鐘"
-DASHBOARD_HERO_ETA_UNKNOWN = "進度持續更新中"
 # Read after each stage name for screen readers, by stage state.
 PROGRESS_STATES: dict[str, str] = {"done": "（完成）", "current": "（進行中 {percent}%）", "pending": ""}
 # Stages on a job's progress track, in pipeline order (web/progress_stages.py).

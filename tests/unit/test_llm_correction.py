@@ -223,6 +223,19 @@ def test_chunking_splits_with_context_window():
     assert "CONTEXT_AFTER: []" in last_user
 
 
+def test_every_segment_is_sent_for_editing_in_exactly_one_chunk():
+    """The other tests script the replies, so they pass whatever the prompt asks for."""
+    stage, client = _make_stage(chunk_size=5, chunk_context=2)
+    transcript = _make_transcript([f"seg{i}" for i in range(12)])
+    client.responses = [_valid_response_for([0, 1, 2, 3, 4], [f"x{i}" for i in range(5)])]
+
+    stage.execute({"transcript_result": transcript, "language": "zh"})
+
+    edit_lines = [line for call in client.calls for line in call.user.splitlines() if line.startswith("EDIT: ")]
+    edits = [json.loads(line.removeprefix("EDIT: ")) for line in edit_lines]
+    assert [[item["idx"] for item in edit] for edit in edits] == [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9], [10, 11]]
+
+
 def test_applies_corrected_text_and_preserves_timings():
     stage, client = _make_stage(chunk_size=10, chunk_context=0)
     transcript = _make_transcript(["原文一", "原文二"])
@@ -448,6 +461,8 @@ def test_fallback_when_segments_key_missing():
     "bad_payload",
     [
         '{"segments": [{"idx": "0", "text": "x"}]}',  # idx not int
+        '{"segments": [{"idx": false, "text": "x"}]}',  # bool is not an idx
+        '{"segments": [{"idx": 0, "text": "x"}, {"idx": 0, "text": "y"}]}',  # repeated idx
         '{"segments": [{"idx": 0}]}',  # missing text
         '{"segments": [[0, "x"]]}',  # not dict entries
         '{"segments": "not-a-list"}',  # segments wrong outer type

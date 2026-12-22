@@ -47,8 +47,8 @@ def build_stage_weights(*, has_download: bool, has_llm: bool, has_diarization: b
     sub-job, so omitting its band keeps the remaining stages normalised
     over the work that actually runs — otherwise the bar would reserve a
     25% slice that never fills. The returned dict is keyed by stage name
-    (matching ``PipelineStage.name``) so the orchestrator can look up each
-    band by name without caring about pipeline shape.
+    (matching ``PipelineStage.name``) so a stage task can look up its
+    band without caring about pipeline shape.
     """
     stages: list[tuple[str, int]] = []
     if has_download:

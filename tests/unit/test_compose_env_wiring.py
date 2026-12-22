@@ -148,6 +148,13 @@ class TestTheUploadCapsReachTheirServices:
         assert {"MAX_UPLOAD_SIZE", "MAX_UPLOAD_REQUEST_SIZE"} <= frontend.keys()
 
 
+@pytest.mark.parametrize("name", ["WHISPER_MODEL", "BATCH_SIZE"])
+def test_per_job_settings_reach_only_the_frontend(name):
+    # The frontend stores them with the job. On a worker they would look
+    # configurable and change nothing.
+    assert [service for service, env in _service_environments().items() if name in env] == ["frontend"]
+
+
 def test_frontend_gets_a_placeholder_not_the_hf_token():
     # The frontend only checks whether a token exists; the workers need it.
     envs = _service_environments()

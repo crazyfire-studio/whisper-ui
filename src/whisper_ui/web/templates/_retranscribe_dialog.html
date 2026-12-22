@@ -124,14 +124,16 @@ function retranscribeDialog() {
           // A bare fetch follows the 302-to-/login a stale session triggers,
           // so resp.ok would be the login page — detect and redirect instead.
           if (resp.redirected) { window.location.href = resp.url; return; }
+          // The fetch bypasses htmx, so dispatch the refresh event manually. A
+          // version that could not be queued is in the list too, as failed.
+          document.body.dispatchEvent(new CustomEvent('refreshJobList'));
           if (resp.ok) {
             this.$refs.rtDialog.close();
-            // The fetch bypasses htmx, so dispatch the refresh event manually.
-            document.body.dispatchEvent(new CustomEvent('refreshJobList'));
             this._toast('{{ labels.JOBS_RE_TRANSCRIBE_SUCCESS }}', 'success');
             return;
           }
-          // 409 (source audio reclaimed) and 400 (bad params) carry a message.
+          // 400 (bad params), 409 (source audio reclaimed) and 503 (not queued)
+          // carry a message.
           const text = await resp.text();
           this._toast(text || '{{ labels.JOBS_RE_TRANSCRIBE_FAILED }}', 'error');
         })
