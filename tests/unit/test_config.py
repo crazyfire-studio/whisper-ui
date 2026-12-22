@@ -21,15 +21,16 @@ def _make_settings(tmp_path, **overrides):
 
 
 def test_default_settings(tmp_path, monkeypatch):
-    monkeypatch.delenv("DEVICE", raising=False)
-    monkeypatch.setenv("ENV_FILE", "/dev/null")
+    # A developer may have some of them set, such as WHISPER_MODEL=base on a CPU.
+    for name in Settings.model_fields:
+        monkeypatch.delenv(name.upper(), raising=False)
     s = Settings(
         _env_file="/dev/null",
         database_path=tmp_path / "test.db",
         upload_dir=tmp_path / "uploads",
         output_dir=tmp_path / "outputs",
     )
-    assert s.whisper_model == "large-v3"
+    assert s.whisper_model == "breeze-asr-25"
     assert s.compute_type == "int8_float16"
     assert s.device == "auto"
     assert s.language == "zh"

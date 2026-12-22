@@ -89,7 +89,7 @@ services:
       !!merge <<: [*core-env, *timeout-env]
       # Both are stored with each job when it is submitted, so the workers read
       # them from the job and not from their own environment.
-      WHISPER_MODEL: ${WHISPER_MODEL:-large-v3}
+      WHISPER_MODEL: ${WHISPER_MODEL:-breeze-asr-25}
       BATCH_SIZE: ${BATCH_SIZE:-4}
       # The frontend only needs to know whether a token exists (it enables
       # the diarization toggle) and never calls Hugging Face, so it gets a

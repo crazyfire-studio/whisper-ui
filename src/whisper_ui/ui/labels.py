@@ -39,8 +39,6 @@ HOME_ALL_TRANSCRIPTS = "全部逐字稿"
 HOME_EMPTY = "轉錄完成的逐字稿會出現在這裡"
 # Indexed by date.weekday(): Monday is 0.
 WEEKDAYS: tuple[str, ...] = ("一", "二", "三", "四", "五", "六", "日")
-DASHBOARD_HERO_ETA = "預估剩餘約 {minutes} 分鐘"
-DASHBOARD_HERO_ETA_UNKNOWN = "進度持續更新中"
 # Read after each stage name for screen readers, by stage state.
 PROGRESS_STATES: dict[str, str] = {"done": "（完成）", "current": "（進行中 {percent}%）", "pending": ""}
 # Stages on a job's progress track, in pipeline order (web/progress_stages.py).
@@ -57,6 +55,7 @@ UPLOAD_HEADER = "新增轉錄"
 UPLOAD_CHOOSE_FILE = "選擇檔案"
 UPLOAD_LANGUAGE = "語言"
 UPLOAD_MODEL = "模型"
+UPLOAD_MODEL_BREEZE_HINT = "breeze-asr-25 只支援中文與英文，選其他語言或自動偵測時改用 large-v3"
 UPLOAD_NUM_SPEAKERS = "說話者人數（0 = 自動偵測）"
 UPLOAD_SPEAKER_COUNT = "說話者人數"
 UPLOAD_SPEAKER_COUNT_AUTO = "自動判斷"

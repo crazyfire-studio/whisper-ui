@@ -31,36 +31,12 @@
       {% for job, progress in lanes[key] %}
       {%- set track = progress_tracks[job.id] -%}
       {%- set current = (track|selectattr('state', 'equalto', 'current')|list or [none])[0] -%}
-      <div id="dashboard-active-{{ job.id }}" class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3"
-           x-data="{
-             {# Single-quoted literal, not |tojson: tojson would wrap the
-                timestamp in literal double quotes and terminate this
-                double-quoted x-data attribute early. created_at is a
-                server-generated ISO string (quote-free); '' parses to NaN and
-                is handled by the etaText guard below. #}
-             createdAt: '{{ job.created_at or "" }}',
-             progress: {{ progress }},
-             etaTemplate: '{{ labels.DASHBOARD_HERO_ETA }}',
-             etaUnknownLabel: '{{ labels.DASHBOARD_HERO_ETA_UNKNOWN }}',
-             get etaText() {
-               if (!this.createdAt || this.progress <= 0.01) return this.etaUnknownLabel;
-               const startMs = Date.parse(this.createdAt);
-               if (Number.isNaN(startMs)) return this.etaUnknownLabel;
-               const elapsedMs = Date.now() - startMs;
-               if (elapsedMs <= 0) return this.etaUnknownLabel;
-               const remainingMs = elapsedMs * (1 - this.progress) / this.progress;
-               const minutes = Math.max(1, Math.round(remainingMs / 60000));
-               return this.etaTemplate.replace('{minutes}', minutes);
-             }
-           }">
+      <div id="dashboard-active-{{ job.id }}" class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
         {{ progress_ring(progress) }}
         <div class="min-w-0 flex flex-col gap-1">
           <p class="font-medium break-words line-clamp-2">{{ job.filename }}</p>
           {{ progress_track(track) }}
-          <p class="flex flex-wrap gap-x-3 text-sm">
-            {% if current %}<strong class="font-medium tabular-nums">{{ current.label }} {{ (current.fraction * 100)|int }}%</strong>{% endif %}
-            <span class="text-muted" x-text="etaText"></span>
-          </p>
+          {% if current %}<strong class="text-sm font-medium tabular-nums">{{ current.label }} {{ (current.fraction * 100)|int }}%</strong>{% endif %}
         </div>
       </div>
       {% endfor %}

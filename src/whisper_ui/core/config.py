@@ -59,7 +59,8 @@ class Settings(BaseSettings):
     #                   run on torch-ROCm regardless of this setting.
     transcribe_backend: str = "whisperx"
     # whisper.cpp CLI settings (only consulted when transcribe_backend ==
-    # "whispercpp"). The GGML model is fetched lazily as ggml-<whisper_model>.bin.
+    # "whispercpp"). The job's GGML model is fetched lazily on first use; see
+    # WhisperCppTranscribeStage._resolve_model_path for where each one comes from.
     whispercpp_binary: str = "whisper-cli"
     whispercpp_threads: int = 0  # 0 -> whisper.cpp's own default
     # VAD pre-segmentation for the whisper.cpp CLI. Without it, long
