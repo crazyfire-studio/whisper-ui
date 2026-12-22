@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import io
 import re
-from unittest.mock import MagicMock
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from tests.conftest import authed_test_client
+from tests.helpers.store import list_jobs
 from whisper_ui.core.models import Job, JobStatus, TranscriptResult
 from whisper_ui.storage import users_repo
 from whisper_ui.ui import labels as ui_labels
@@ -139,22 +141,55 @@ class TestApiTranscribe:
         )
         assert resp.status_code == 401
 
+    @staticmethod
+    def _transcribe(client, raw_key, filename="test.wav", content=b"\x00" * 1024):
+        return client.post(
+            "/api/v1/transcribe",
+            headers={"Authorization": f"Bearer {raw_key}"},
+            files={"file": (filename, io.BytesIO(content), "audio/wav")},
+            data={"language": "zh"},
+        )
+
     def test_transcribe_with_api_key(self, anon_client, db, test_user):
         raw_key = _create_api_key(db, test_user.id)
 
-        audio_content = b"\x00" * 1024
-        resp = anon_client.post(
-            "/api/v1/transcribe",
-            headers={"Authorization": f"Bearer {raw_key}"},
-            files={"file": ("test.wav", io.BytesIO(audio_content), "audio/wav")},
-            data={"language": "zh"},
-        )
-        # Enqueue will fail (mock redis), but auth should pass
-        assert resp.status_code in (200, 500)
-        if resp.status_code == 200:
-            data = resp.json()
-            assert "job_id" in data
-            assert data["status"] == "queued"
+        with patch("whisper_ui.web.routes.api.enqueue_pipeline") as enqueue:
+            resp = self._transcribe(anon_client, raw_key)
+
+        assert resp.status_code == 200
+        job = db.get_job(resp.json()["job_id"])
+        assert resp.json() == {"job_id": job.id, "status": "queued"}
+        assert (job.status, job.owner_id, job.filename) == (JobStatus.QUEUED, test_user.id, "test.wav")
+        assert Path(job.filepath).read_bytes() == b"\x00" * 1024
+        assert enqueue.call_args.args[0].id == job.id
+
+    def test_transcribe_reports_a_job_that_could_not_be_queued(self, anon_client, db, test_user):
+        raw_key = _create_api_key(db, test_user.id)
+
+        with patch("whisper_ui.web.routes.api.enqueue_pipeline", side_effect=RuntimeError("redis: secret")):
+            resp = self._transcribe(anon_client, raw_key)
+
+        assert resp.status_code == 500
+        assert "secret" not in resp.text
+        assert [job.status for job in list_jobs(db)] == [JobStatus.FAILED]
+
+    def test_transcribe_rejects_a_file_over_the_cap(self, app, anon_client, db, filestore, test_user):
+        app.state.settings = app.state.settings.model_copy(update={"max_upload_size": 100})
+        raw_key = _create_api_key(db, test_user.id)
+
+        resp = self._transcribe(anon_client, raw_key, content=b"\x00" * 101)
+
+        assert resp.status_code == 413
+        assert list_jobs(db) == []
+
+    def test_transcribe_reports_a_file_that_cannot_be_saved(self, anon_client, db, test_user):
+        raw_key = _create_api_key(db, test_user.id)
+
+        resp = self._transcribe(anon_client, raw_key, filename="a" * 300 + ".wav")
+
+        assert resp.status_code == 500
+        assert resp.json() == {"detail": "Failed to save the uploaded file"}
+        assert list_jobs(db) == []
 
     def test_transcribe_unsupported_format(self, anon_client, db, test_user):
         raw_key = _create_api_key(db, test_user.id)
