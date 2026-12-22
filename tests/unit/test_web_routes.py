@@ -219,6 +219,22 @@ class TestDashboardRoutes:
         resp = client.get("/dashboard/active")
         assert resp.status_code == 200
 
+    @pytest.mark.parametrize("path", ["/", "/dashboard/active"])
+    def test_home_describes_one_moment_when_a_job_finishes_while_redis_answers(self, client, db, path):
+        job = Job(filename="finishing.mp3", status=JobStatus.PROCESSING)
+        db.insert_job(job)
+
+        async def _to_thread(*args):
+            job.status = JobStatus.COMPLETED
+            db.update_job(job)
+            return {}
+
+        with patch("whisper_ui.web.routes.dashboard.asyncio.to_thread", _to_thread):
+            html = client.get(path).text
+
+        assert f'id="dashboard-active-{job.id}"' in html
+        assert ui_labels.HOME_ACTIVE_COUNT.format(count=1) in html
+
     def test_dashboard_polls_slowly_when_idle(self, client, db):
         resp = client.get("/")
         assert resp.status_code == 200

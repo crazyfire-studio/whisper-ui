@@ -118,13 +118,15 @@ async def dashboard_active_fragment(
         request=request,
         name="_dashboard_active.html",
         context={
-            **await _active_context(db, redis, settings, owner_id),
             # The summary strip, the attention list and the recent list ride
             # along out of band, so a job that fails or finishes between polls
             # shows up everywhere at once.
             **_summary_context(db, owner_id),
             **_attention_context(db, owner_id),
             **_recent_context(db, owner_id),
+            # Last, because it waits for Redis: a job that finished during the
+            # wait would otherwise be in the active list and the recent one.
+            **await _active_context(db, redis, settings, owner_id),
             "home_oob": True,
         },
     )
