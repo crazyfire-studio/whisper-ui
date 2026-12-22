@@ -153,6 +153,15 @@ class TestApiAuthentication:
 
         assert _get_missing_job(anon_client, raw_key).status_code == 401
 
+    def test_a_password_reset_revokes_the_keys_of_that_user_only(self, anon_client, db, test_user):
+        bob = users_repo.create_user(db.conn, "bob", "pass123")
+        reset_key, other_key = _create_api_key(db, bob.id), _create_api_key(db, test_user.id)
+
+        users_repo.store_password_hash(db.conn, bob.id, users_repo.hash_password("new-password"))
+
+        assert _get_missing_job(anon_client, reset_key).status_code == 401
+        assert _get_missing_job(anon_client, other_key).status_code == 404
+
 
 class TestApiTranscribe:
     @staticmethod

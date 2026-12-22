@@ -338,7 +338,9 @@ AUTH_FORM_TOO_LARGE = "送出的資料過大，請重新填寫。"
 
 # -- Admin --
 ADMIN_USERS_HEADER = "使用者管理"
-ADMIN_USERS_DESCRIPTION = "新增、停用、變更權限或重設密碼。停用會立即作廢該使用者所有 session。"
+ADMIN_USERS_DESCRIPTION = (
+    "新增、停用、變更權限或重設密碼。停用或重設密碼會立即作廢該使用者所有 session，重設密碼也會撤銷其 API 金鑰。"
+)
 ADMIN_USER_COL_USERNAME = "使用者"
 ADMIN_USER_COL_ROLE = "角色"
 ADMIN_USER_COL_STATUS = "狀態"
