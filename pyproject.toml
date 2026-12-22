@@ -246,7 +246,8 @@ ejs_coupling = "pinned"
 
 # The release YT_DLP_TRANSIENT_MARKERS was last checked against (see its comment
 # in core/constants.py). Compared with importlib.metadata.version("yt-dlp"),
-# which drops leading zeros: write 2026.08.19 as "2026.8.19".
+# which has a leading zero in some releases and not in others: 2026.08.19 is
+# measured as "2026.8.19", 2026.12.06 as is.
 markers_verified_against = "2026.11.23"
 
 # No PO Token provider is configured and no code reads one.
