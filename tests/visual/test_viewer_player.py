@@ -52,6 +52,8 @@ async () => {
 @pytest.fixture
 def viewer_page(page: Page, settings, db, filestore, test_user, tmp_path: Path) -> Page:
     segments = [Segment(start=float(i), end=float(i + 1), text=text) for i, text in enumerate("abcd")]
+    # Two lines that start together, as when speakers talk over each other.
+    segments += [Segment(start=4.0, end=5.0, text="e"), Segment(start=4.0, end=6.0, text="f")]
     result = TranscriptResult(segments=segments, language="zh", duration=0.0)
     job = Job(filename="talk.mp3", status=JobStatus.COMPLETED, language="zh", owner_id=test_user.id)
     job.result_path = str(filestore.save_result(job.id, result))
@@ -83,7 +85,7 @@ _COPIED_AFTER = """
   document.getElementById('media-player').play = () => {};
   let copied = null;
   window.whisperCopy = text => { copied = text; };
-  const viewer = viewerData(4, {}, true);
+  const viewer = viewerData(6, {}, true);
   viewer.searchFor = function (query) { this.query = query; this.applySearch(); };
   viewer.initPlayer();
   for (const [method, argument] of steps.calls) viewer[method](argument);
@@ -101,7 +103,9 @@ _COPIED_AFTER = """
         ([["_onTimeUpdate", 2.5], ["navigateSegments", 1]], True, "d"),
         # Reading elsewhere while the audio plays on.
         ([["navigateSegments", 1], ["_onTimeUpdate", 3.5]], False, "b"),
-        ([["seekTo", 2.0], ["_onTimeUpdate", 2.1]], False, "c"),
+        ([["seekToLine", 2], ["_onTimeUpdate", 2.1]], False, "c"),
+        ([["seekToLine", 4], ["_onTimeUpdate", 4.2]], True, "e"),
+        ([["seekToLine", 4], ["_onTimeUpdate", 5.5]], True, "f"),
         ([["searchFor", "c"]], True, "c"),
     ],
 )
@@ -116,7 +120,7 @@ def test_the_timeline_without_media_moves_the_reader_to_the_line_it_shows(viewer
       document.getElementById('media-player').remove();
       let line = null;
       window.addEventListener('transcript-line', event => { line = event.detail; });
-      viewerPlayer(4).seek(2.5);
+      viewerPlayer(6).seek(2.5);
       return line;
     }
     """)

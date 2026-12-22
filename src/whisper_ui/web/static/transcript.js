@@ -106,7 +106,8 @@
         var self = this;
         player.addEventListener('timeupdate', function () { self._onTimeUpdate(player.currentTime); });
       },
-      // Index of the line spoken at `t`, or -1 between lines.
+      // Index of the line spoken at `t`, or -1 between lines. Of lines that
+      // start together it is the last, unless the reader is at another of them.
       _lineAt: function (t) {
         var segs = this._segments, idx = -1, lo = 0, hi = segs.length - 1;
         while (lo <= hi) {
@@ -114,6 +115,8 @@
           if (segs[mid].start <= t) { idx = mid; lo = mid + 1; }
           else { hi = mid - 1; }
         }
+        var active = segs[this.activeIdx];
+        if (idx >= 0 && active && active.start === segs[idx].start && t <= active.end) return this.activeIdx;
         return idx >= 0 && t > segs[idx].end ? -1 : idx;
       },
       _onTimeUpdate: function (t) {
@@ -128,11 +131,11 @@
         var el = document.querySelector('[data-seg-idx="' + idx + '"]');
         if (el && el.offsetParent !== null) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
       },
-      seekTo: function (time) {
+      seekToLine: function (idx) {
         var player = media();
         if (!player) return;
-        this.activeIdx = Math.max(0, this._lineAt(time));
-        player.currentTime = time;
+        this.activeIdx = idx;
+        player.currentTime = this._segments[idx].start;
         player.play();
       },
       togglePlayPause: function () {
