@@ -87,11 +87,13 @@
   };
 
   // Playback for the lines: marks the one being spoken and, while `follows()`
-  // is true, keeps it in view.
+  // is true, keeps it in view. `activeIdx` is the line the reader is at: the
+  // one followed or jumped to.
   window.transcriptPlayback = function (follows) {
     var media = function () { return document.getElementById('media-player'); };
     return {
       currentSegIdx: -1,
+      activeIdx: 0,
       _segments: [],
       _lastScrollTime: 0,
       initPlayer: function () {
@@ -118,6 +120,7 @@
         if (idx === this.currentSegIdx) return;
         this.currentSegIdx = idx;
         if (idx < 0 || !follows()) return;
+        this.activeIdx = idx;
         var now = Date.now();
         if (now - this._lastScrollTime < 1000) return;
         this._lastScrollTime = now;
@@ -127,6 +130,7 @@
       seekTo: function (time) {
         var player = media();
         if (!player) return;
+        this.activeIdx = Math.max(0, this._lineAt(time));
         player.currentTime = time;
         player.play();
       },

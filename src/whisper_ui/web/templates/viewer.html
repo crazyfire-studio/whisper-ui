@@ -154,7 +154,6 @@
 window.viewerData = function(segmentCount, searchTexts, liveSearch) {
   var following = function() { return Alpine.store('viewer').follow; };
   return Object.assign(window.transcriptSearch(searchTexts, liveSearch), window.transcriptPlayback(following), {
-    activeIndex: 0,
     shortcutsOpen: false,
     init() {
       // Hiding or showing a speaker changes which lines can match.
@@ -167,16 +166,22 @@ window.viewerData = function(segmentCount, searchTexts, liveSearch) {
       var el = document.querySelector('input[type=search]');
       if (el) { el.focus(); el.select(); }
     },
+    // Position of the active line, or of the next one shown when a speaker filter hides it.
+    _activePosition(visible) {
+      var active = this.activeIdx;
+      var at = visible.findIndex(function(el) { return Number(el.dataset.segIdx) >= active; });
+      return at < 0 ? visible.length - 1 : at;
+    },
     navigateSegments(delta) {
       var visible = this._visibleSegments();
       if (!visible.length) return;
-      this.activeIndex = Math.max(0, Math.min(visible.length - 1, this.activeIndex + delta));
-      var target = visible[this.activeIndex];
-      if (target) target.scrollIntoView({block: 'center', behavior: 'smooth'});
+      var target = visible[Math.max(0, Math.min(visible.length - 1, this._activePosition(visible) + delta))];
+      this.activeIdx = Number(target.dataset.segIdx);
+      target.scrollIntoView({block: 'center', behavior: 'smooth'});
     },
     copyActive() {
       var visible = this._visibleSegments();
-      var target = visible[this.activeIndex];
+      var target = visible[this._activePosition(visible)];
       var text = target && target.querySelector('button[data-copy-text]');
       text = text && text.dataset && text.dataset.copyText;
       if (text) {

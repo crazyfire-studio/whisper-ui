@@ -9,6 +9,7 @@ Run with ``pytest -m visual`` (needs ``playwright install chromium``).
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
@@ -19,11 +20,11 @@ from whisper_ui.core.models import Job, JobStatus, Segment, TranscriptResult
 from whisper_ui.web.app import create_app
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from playwright.sync_api import Page
 
 pytestmark = pytest.mark.visual
+
+_TRANSCRIPT_JS = Path(__file__).resolve().parents[2] / "src/whisper_ui/web/static/transcript.js"
 
 # Three seconds of 8 kHz mono silence, then the player started with the
 # server's duration once the media already has its metadata.
@@ -50,7 +51,8 @@ async () => {
 
 @pytest.fixture
 def viewer_page(page: Page, settings, db, filestore, test_user, tmp_path: Path) -> Page:
-    result = TranscriptResult(segments=[Segment(start=0.0, end=2.0, text="a")], language="zh", duration=0.0)
+    segments = [Segment(start=float(i), end=float(i + 1), text=text) for i, text in enumerate("abcd")]
+    result = TranscriptResult(segments=segments, language="zh", duration=0.0)
     job = Job(filename="talk.mp3", status=JobStatus.COMPLETED, language="zh", owner_id=test_user.id)
     job.result_path = str(filestore.save_result(job.id, result))
     db.insert_job(job)
@@ -72,3 +74,35 @@ def test_the_player_takes_the_duration_of_media_that_loaded_before_it_started(vi
     """Media with preload="metadata" can fire loadedmetadata before Alpine
     starts; the timeline must not stay at the server's zero."""
     assert viewer_page.evaluate(_START_AFTER_METADATA) == pytest.approx(3.0)
+
+
+# Runs the steps on the page's component and returns the text "c" would copy.
+_COPIED_AFTER = """
+(steps) => {
+  window.Alpine = { store: () => ({ follow: true, ...steps.store }) };
+  document.getElementById('media-player').play = () => {};
+  let copied = null;
+  window.whisperCopy = text => { copied = text; };
+  const viewer = viewerData(4, {}, true);
+  viewer.initPlayer();
+  for (const [method, argument] of steps.calls) viewer[method](argument);
+  viewer.copyActive();
+  return copied;
+}
+"""
+
+
+@pytest.mark.parametrize(
+    ("calls", "follow", "copied"),
+    [
+        ([], True, "a"),
+        ([["_onTimeUpdate", 2.5]], True, "c"),
+        ([["_onTimeUpdate", 2.5], ["navigateSegments", 1]], True, "d"),
+        # Reading elsewhere while the audio plays on.
+        ([["navigateSegments", 1], ["_onTimeUpdate", 3.5]], False, "b"),
+        ([["seekTo", 2.0], ["_onTimeUpdate", 2.1]], False, "c"),
+    ],
+)
+def test_the_copy_shortcut_takes_the_line_the_reader_is_at(viewer_page: Page, calls, follow, copied) -> None:
+    viewer_page.add_script_tag(path=_TRANSCRIPT_JS)
+    assert viewer_page.evaluate(_COPIED_AFTER, {"calls": calls, "store": {"follow": follow}}) == copied
