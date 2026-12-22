@@ -822,19 +822,23 @@ def recover_stale_pipeline_jobs(
     it is failed and becomes retryable; a job merely waiting in a backed-up
     queue keeps live sub-jobs and is spared.
 
-    For each job it does fail, the generation counter is bumped so any zombie
-    sub-job that later resurfaces drops its writes through the existing
-    generation gate. Spared jobs get their pipeline state keys' TTL re-armed
-    so a backlog deeper than PIPELINE_STATE_TTL_SECONDS cannot expire them
-    into a false "dead" verdict on a later round.
+    Each job it fails has its attempt claimed first, so a zombie sub-job that
+    later resurfaces drops its writes through the existing generation gate. The
+    claim names the generation seen before the verdict: the failure callback can
+    end that attempt meanwhile and the user retry, and the retry must keep its
+    own. Spared jobs get their pipeline state keys' TTL re-armed so a backlog
+    deeper than PIPELINE_STATE_TTL_SECONDS cannot expire them into a false
+    "dead" verdict on a later round.
     """
     candidates = db.list_stale_active_job_ids(timeout_seconds)
     if not candidates:
         return 0
-    dead: list[str] = []
+    dead: dict[str, int] = {}
     for job_id in candidates:
+        # An expired counter is claimed as 0, which a retry's first INCR passes.
+        generation = _current_generation(redis, job_id) or 0
         if is_pipeline_dead(redis, job_id):
-            dead.append(job_id)
+            dead[job_id] = generation
         else:
             _refresh_pipeline_state_ttl(redis, job_id)
     spared = len(candidates) - len(dead)
@@ -848,9 +852,15 @@ def recover_stale_pipeline_jobs(
         )
     if not dead:
         return 0
-    for job_id in dead:
-        _bump_generation(redis, job_id)
-    return db.recover_stale_jobs(timeout_seconds, error_message, only_ids=dead)
+    # A row that is still stale has not been retried, so the generation seen
+    # above is not a retry's that had no sub-jobs yet.
+    still_stale = set(db.list_stale_active_job_ids(timeout_seconds))
+    claimed = [
+        job_id
+        for job_id, generation in dead.items()
+        if job_id in still_stale and _claim_attempt(redis, job_id, generation)
+    ]
+    return db.recover_stale_jobs(timeout_seconds, error_message, only_ids=claimed)
 
 
 __all__ = [
