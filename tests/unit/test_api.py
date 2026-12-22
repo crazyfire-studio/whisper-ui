@@ -191,6 +191,16 @@ class TestApiGetJob:
         assert "result" in data
         assert data["result"]["language"] == "zh"
 
+    def test_get_completed_job_without_its_transcript(self, anon_client, db, test_user):
+        raw_key = _create_api_key(db, test_user.id)
+        job = Job(status=JobStatus.COMPLETED, owner_id=test_user.id)
+        db.insert_job(job)
+
+        data = anon_client.get(f"/api/v1/jobs/{job.id}", headers={"Authorization": f"Bearer {raw_key}"}).json()
+
+        assert (data["status"], data["result"]) == ("completed", None)
+        assert data["error"]
+
     def test_get_failed_job(self, anon_client, db, test_user):
         raw_key = _create_api_key(db, test_user.id)
 

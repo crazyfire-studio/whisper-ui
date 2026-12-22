@@ -146,8 +146,9 @@ async def api_get_job(
 
     if job.status == JobStatus.COMPLETED:
         result = await asyncio.to_thread(filestore.load_result, job_id)
-        if result is not None:
-            response["result"] = result.to_dict()
+        response["result"] = result.to_dict() if result is not None else None
+        if result is None:
+            response["error"] = "The transcript file is missing or unreadable"
         if job.quality_warning:
             response["quality_warning"] = job.quality_warning
 
