@@ -218,8 +218,8 @@ def adjust_subjob_timeouts(
     """Resize the death-penalty of not-yet-started, duration-scaled sub-jobs.
 
     A newly uploaded or downloaded file is enqueued without a duration, so its
-    sub-jobs start with ``job_timeout_default``; a retry or a re-transcribe
-    carries the measured one. Once preprocess has probed the duration, this
+    sub-jobs start with ``job_timeout_default``; a job whose file was measured
+    before keeps that duration. Once preprocess has probed the duration, this
     re-applies :func:`calculate_job_timeout` to the still-deferred GPU stages
     (transcribe/align, diarize). No-op when the duration is unknown, so a
     failed probe simply keeps the default.
