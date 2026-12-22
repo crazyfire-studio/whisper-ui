@@ -479,31 +479,31 @@ class TestDashboardRoutes:
 
 class TestUploadRoutes:
     def test_upload_page(self, client):
-        resp = client.get("/upload")
+        resp = client.get("/")
         assert resp.status_code == 200
         assert ui_labels.UPLOAD_HEADER in resp.text
 
     def test_upload_page_defaults_to_files_tab(self, client):
-        resp = client.get("/upload")
+        resp = client.get("/")
         assert resp.status_code == 200
         assert "tab: 'files'" in resp.text
 
     def test_upload_page_selects_url_tab_from_mode_query(self, client):
-        resp = client.get("/upload?mode=url")
+        resp = client.get("/?mode=url")
 
         assert resp.status_code == 200
         assert "tab: 'url'" in resp.text
 
     def test_upload_page_folder_mode_lands_on_files_tab(self, client):
-        # Folders share the files drop zone now; older /upload?mode=folder
-        # links must still open it.
-        resp = client.get("/upload?mode=folder")
+        # Folders share the files drop zone now; older links with this mode
+        # must still open it.
+        resp = client.get("/?mode=folder")
 
         assert resp.status_code == 200
         assert "tab: 'files'" in resp.text
 
     def test_upload_page_sends_files_through_one_named_input(self, client):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         assert html.count('name="files"') == 1
         folder_input = re.search(r'<input type="file" id="upload-folder"[^>]*>', html, re.S).group(0)
@@ -521,7 +521,7 @@ class TestUploadRoutes:
     def test_upload_page_file_pickers_are_reachable_by_keyboard(self, client):
         """WCAG 2.1.1: each picker's input sits inside its label and stays focusable;
         display:none (class "hidden") would take it out of the tab order."""
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         for input_id in ("upload-files", "upload-folder"):
             picker = re.search(rf'<label class="btn[^"]*">(?:(?!</label>).)*id="{input_id}"[^>]*>', html, re.S)
@@ -531,13 +531,13 @@ class TestUploadRoutes:
             assert 'class="hidden"' not in field
 
     def test_upload_page_states_the_limits_before_upload(self, client, settings):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         assert f"一次最多 {MAX_BATCH_SIZE} 個" in html
         assert f"maxBatch: {MAX_BATCH_SIZE}," in html
 
     def test_upload_progress_is_shown_in_place_with_a_cancel(self, client):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         assert ui_labels.UPLOAD_CANCEL in html
         assert "cancelUpload()" in html
@@ -545,14 +545,14 @@ class TestUploadRoutes:
     def test_upload_page_falls_back_to_files_for_unknown_mode(self, client):
         """An unrecognised mode is a UX hint, not a hard error — fall back
         to the files tab rather than 4xx."""
-        resp = client.get("/upload?mode=bogus")
+        resp = client.get("/?mode=bogus")
         assert resp.status_code == 200
         assert "tab: 'files'" in resp.text
 
     def test_upload_page_renders_invalid_content_error(self, client):
         """The invalid_content redirect must render its message, not an empty
         alert (the template previously had no branch for this error code)."""
-        resp = client.get("/upload?error=invalid_content&name=evil.mp3")
+        resp = client.get("/?error=invalid_content&name=evil.mp3")
         assert resp.status_code == 200
         assert "不是有效的音訊或影片" in resp.text
         assert "evil.mp3" in resp.text
@@ -2162,29 +2162,73 @@ class TestUploadPost:
         """A disk write failure on one file degrades to a per-file skip (like
         the content/size checks), not a 500 that aborts the whole batch and
         strands the already-queued files."""
-        calls = {"n": 0}
-
-        async def _fake_stream(uploaded_file, dest, max_size):
-            calls["n"] += 1
-            if calls["n"] == 2:
-                raise OSError("disk full")
-            dest.write_bytes(b"ID3 fake audio")
-            return True
-
         files = [
             ("files", ("good.mp3", b"ID3 good audio", "audio/mpeg")),
-            ("files", ("bad.mp3", b"ID3 also audio", "audio/mpeg")),
+            # Longer than the 255 bytes a file name may have on common file systems.
+            ("files", ("a" * 300 + ".mp3", b"ID3 also audio", "audio/mpeg")),
+            ("files", ("good-too.mp3", b"ID3 good audio", "audio/mpeg")),
         ]
-        with (
-            patch("whisper_ui.web.routes.upload.enqueue_pipeline") as mock_enqueue,
-            patch("whisper_ui.web.routes.upload._stream_to_file", side_effect=_fake_stream),
-        ):
+        with patch("whisper_ui.web.routes.upload.enqueue_pipeline") as mock_enqueue:
             resp = self._upload(client, files=files)
 
         assert resp.status_code == 303  # success path, not a 500
-        assert mock_enqueue.call_count == 1
+        assert mock_enqueue.call_count == 2
         jobs = list_jobs(db)
-        assert len(jobs) == 1 and jobs[0].filename == "good.mp3"
+        assert {job.filename for job in jobs} == {"good.mp3", "good-too.mp3"}
+        # Retention finds directories through the job rows, so it would never reclaim one left here.
+        assert {path.name for path in app.state.settings.upload_dir.iterdir()} == {job.id for job in jobs}
+
+    def test_upload_goes_on_when_a_received_file_cannot_be_read(self, client, db):
+        """Large uploads are spooled to disk, so reading one back can fail too."""
+        from starlette.datastructures import UploadFile
+
+        real_read = UploadFile.read
+
+        async def _read(upload, size=-1):
+            if upload.filename == "bad.mp3":
+                raise OSError("I/O error")
+            return await real_read(upload, size)
+
+        files = [("files", (name, b"ID3 audio", "audio/mpeg")) for name in ("one.mp3", "bad.mp3", "two.mp3")]
+        with (
+            patch("whisper_ui.web.routes.upload.enqueue_pipeline"),
+            patch.object(UploadFile, "read", _read),
+        ):
+            assert self._upload(client, files=files).status_code == 303
+
+        assert {job.filename for job in list_jobs(db)} == {"one.mp3", "two.mp3"}
+
+    def test_upload_without_javascript_says_which_file_could_not_be_saved(self, client, filestore):
+        with patch.object(filestore, "prepare_upload_dir", side_effect=OSError("disk full")):
+            resp = self._upload(client)
+
+        page = client.get(resp.headers["location"])
+        assert ui_labels.UPLOAD_SAVE_FAILED.format(name="test.mp3") in page.text
+
+    def test_upload_goes_on_when_a_job_directory_cannot_be_created(self, client, db, filestore):
+        real_prepare, calls = filestore.prepare_upload_dir, []
+
+        def _prepare(job_id):
+            calls.append(job_id)
+            if len(calls) == 1:
+                raise OSError("disk full")
+            return real_prepare(job_id)
+
+        files = [("files", (name, b"ID3 audio", "audio/mpeg")) for name in ("first.mp3", "second.mp3")]
+        with (
+            patch("whisper_ui.web.routes.upload.enqueue_pipeline"),
+            patch.object(filestore, "prepare_upload_dir", side_effect=_prepare),
+        ):
+            assert self._upload(client, files=files).status_code == 303
+            assert [job.filename for job in list_jobs(db)] == ["second.mp3"]
+
+            calls.clear()
+            urls = "https://youtu.be/dQw4w9WgXcQ\nhttps://youtu.be/9bZkp7q19f0"
+            data = {"url": urls, "language": "zh", "model_name": "large-v3"}
+            resp = client.post("/upload/url", data=data, follow_redirects=False)
+
+        assert resp.status_code == 303
+        assert len([job for job in list_jobs(db) if job.source_url]) == 1
 
     def test_upload_clamps_diarization_and_llm_when_unavailable(self, client, db, app):
         # Force neither hf_token nor ollama_base_url, so both opt-in flags must
@@ -2275,15 +2319,13 @@ class TestUploadPost:
         # '&' in filename must be percent-encoded, not split the query string
         assert "evil%26limit%3D1.mp3" in location
 
-    def test_upload_too_large_cleans_up_partial_file(self, client, app, filestore):
+    def test_upload_too_large_leaves_no_directory_behind(self, client, app, filestore):
         app.state.settings = app.state.settings.model_copy(update={"max_upload_size": 5})
         files = [("files", ("big.mp3", b"x" * 10, "audio/mpeg"))]
         with patch("whisper_ui.web.routes.upload.enqueue_pipeline"):
             resp = self._upload(client, files=files)
         assert resp.status_code == 303
-        # Verify no partial files remain in upload dir
-        upload_files = list(filestore._upload_dir.rglob("big.mp3"))
-        assert upload_files == []
+        assert list(filestore._upload_dir.iterdir()) == []
 
     def test_upload_unsupported_format_redirects(self, client):
         files = [("files", ("document.pdf", b"fake pdf", "application/pdf"))]
@@ -2417,33 +2459,33 @@ class TestUploadRequestSizeLimit:
         assert resp.headers["location"].startswith("/login")
 
     def test_language_options_say_when_to_pick_chinese_or_auto(self, client):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         for code in ("zh", "auto"):
             assert f">{ui_labels.UPLOAD_LANGUAGE_OPTIONS[code]}</option>" in html
         assert "data-tip=" not in html
 
     def test_language_select_is_named_by_a_visible_label(self, client):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         assert '<label class="select-chip" for="upload-language">' in html
         assert '<select id="upload-language" name="language">' in html
 
     def test_upload_settings_are_labelled_checkboxes(self, client):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         for name in ("enable_diarization", "convert_to_traditional", "llm_correction_enabled"):
             assert re.search(rf'<label class="toggle-chip">\s*<input type="checkbox" name="{name}"', html)
 
     def test_upload_page_has_no_scene_presets(self, client):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         assert "applyPreset" not in html
 
     def test_upload_page_states_why_a_setting_is_unavailable(self, client, app):
         app.state.settings = app.state.settings.model_copy(update={"hf_token": "", "ollama_base_url": ""})
 
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         assert re.search(r'name="enable_diarization"[^>]*\sdisabled', html)
         assert re.search(r'name="llm_correction_enabled"[^>]*\sdisabled', html)
@@ -2453,7 +2495,7 @@ class TestUploadRequestSizeLimit:
     def test_upload_page_ties_each_unavailable_reason_to_its_setting(self, client, app):
         app.state.settings = app.state.settings.model_copy(update={"hf_token": "", "ollama_base_url": ""})
 
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         for field, reason_id in (
             ("enable_diarization", "diarization-unavailable"),
@@ -2463,14 +2505,14 @@ class TestUploadRequestSizeLimit:
             assert f'id="{reason_id}"' in html
 
     def test_speaker_count_offers_auto_and_every_allowed_count(self, client):
-        html = client.get("/upload").text
+        html = client.get("/").text
 
         select = re.search(r'<select id="upload-num-speakers" name="num_speakers".*?</select>', html, re.S).group(0)
         values = re.findall(r'<option value="(\d+)"', select)
         assert values == [str(n) for n in range(MAX_NUM_SPEAKERS + 1)]
 
     def test_upload_page_exposes_both_caps_to_the_form(self, client, settings):
-        resp = client.get("/upload")
+        resp = client.get("/")
         assert f"maxFileSize: {settings.max_upload_size}," in resp.text
         assert f"maxRequestSize: {settings.max_upload_request_size}," in resp.text
         assert "multipartHeadroom: 1048576," in resp.text

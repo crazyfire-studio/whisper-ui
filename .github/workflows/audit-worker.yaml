@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install mise
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
       - name: Audit the worker extras for known vulnerabilities
         # Same invocation as the dev audit in ci.yaml (--quiet keeps uv's
         # progress lines out of pip-audit's input).
@@ -39,5 +39,10 @@ jobs:
         # neither loads pt2 archives nor scripts code. torch is pinned by the
         # CUDA base image and the explicit CPU and ROCm wheels, so moving it
         # is a separate change; drop these ignores when that lands.
+        #
+        # Also ignored, in code the worker never runs: CVE-2026-137940 (pillow,
+        # a crash in ImageMath division, no fixed release; only matplotlib
+        # brings pillow in) and CVE-2026-145808 (transformers, the /load_model
+        # endpoint of `transformers serve`; drop it with the move to 5.25.0).
         run: >-
-          uv export --no-emit-project --extra worker --extra worker-llm --format requirements-txt --quiet | uv tool run pip-audit -r /dev/stdin --strict --ignore-vuln PYSEC-2026-139 --ignore-vuln PYSEC-2025-194
+          uv export --no-emit-project --extra worker --extra worker-llm --format requirements-txt --quiet | uv tool run pip-audit -r /dev/stdin --strict --ignore-vuln PYSEC-2026-139 --ignore-vuln PYSEC-2025-194 --ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-145808
