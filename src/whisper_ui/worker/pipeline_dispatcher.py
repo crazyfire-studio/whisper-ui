@@ -218,8 +218,8 @@ def adjust_subjob_timeouts(
     """Resize the death-penalty of not-yet-started, duration-scaled sub-jobs.
 
     A newly uploaded or downloaded file is enqueued without a duration, so its
-    sub-jobs start with ``job_timeout_default``; a job whose file was measured
-    before keeps that duration. Once preprocess has probed the duration, this
+    sub-jobs start with ``job_timeout_default``; a job that already has a
+    duration, from an earlier transcription, uses it. Once preprocess has probed the duration, this
     re-applies :func:`calculate_job_timeout` to the still-deferred GPU stages
     (transcribe/align, diarize). No-op when the duration is unknown, so a
     failed probe simply keeps the default.
@@ -304,8 +304,8 @@ def enqueue_pipeline(
 
     Returns the id of the last sub-job in the chain, so callers can attach
     monitoring to the tail of the pipeline if they want to. Returns None when
-    a stage failed, and its callback marked the job FAILED, before the rest was
-    enqueued: the job's status is then no longer the caller's to write.
+    a stage failed before the rest was enqueued: its callback writes the job's
+    status then, not the caller.
     """
     initial_context: dict = {
         "language": job.language,
