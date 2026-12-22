@@ -1203,6 +1203,257 @@ def test_stale_finalize_failure_short_circuits_after_retry(monkeypatch, tmp_path
         assert not refreshed.is_canceled, f"attempt-2 sub-job {sub_id} was cancelled by a stale attempt-1 callback"
 
 
+def _retry_as_soon_as_failed(runtime, job, redis, settings, filestore):
+    """Make the FAILED write start a new attempt at once, as a retry click could."""
+
+    def _update_job(updated):
+        if updated.status == JobStatus.FAILED:
+            enqueue_pipeline(job, redis=redis, settings=settings, filestore=filestore)
+
+    runtime.db.update_job.side_effect = _update_job
+
+
+def test_retry_during_finalize_failure_keeps_the_new_attempt_intact(monkeypatch, tmp_path):
+    """The FAILED row is what allows a retry, so the callback must be done with
+    the job's shared Redis state by the time it writes it."""
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    redis = fakeredis.FakeRedis()
+    settings, filestore = _build_settings(ollama=""), _build_filestore(tmp_path)
+    job = Job(id="job-race", filename="m.mp3", filepath=str(tmp_path / "m.mp3"), status=JobStatus.PROCESSING)
+    enqueue_pipeline(job, redis=redis, settings=settings, filestore=filestore)
+    failing = _by_stage(_load_subjobs(redis, job.id))["run_transcribe_align"]
+
+    runtime, builder = _build_completion_runtime(redis, job, tmp_path)
+    _retry_as_soon_as_failed(runtime, job, redis, settings, filestore)
+    monkeypatch.setattr(pd, "build_worker_runtime", builder)
+
+    pd.finalize_failure(failing, redis, RuntimeError, RuntimeError("boom"), None)
+
+    retried = _load_subjobs(redis, job.id)
+    assert retried, "the retry's sub-jobs must belong to the current generation"
+    assert {sub.meta["generation"] for sub in retried} == {pd._current_generation(redis, job.id)}
+    assert PipelineContextStore(redis, job.id).load()["input_path"] == job.filepath
+
+
+def test_retry_during_a_failed_save_keeps_the_new_attempt_intact(monkeypatch, tmp_path):
+    from whisper_ui.core.models import TranscriptResult
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    redis = fakeredis.FakeRedis()
+    settings, filestore = _build_settings(ollama=""), _build_filestore(tmp_path)
+    job = Job(id="job-race-save", filename="m.mp3", filepath=str(tmp_path / "m.mp3"), status=JobStatus.PROCESSING)
+    enqueue_pipeline(job, redis=redis, settings=settings, filestore=filestore)
+    final = _by_stage(_load_subjobs(redis, job.id))["run_postprocess"]
+    PipelineContextStore(redis, job.id).update({"transcript_result": TranscriptResult(language="zh", duration=1.0)})
+
+    runtime, builder = _build_completion_runtime(redis, job, tmp_path, save_side_effect=OSError("disk full"))
+    _retry_as_soon_as_failed(runtime, job, redis, settings, filestore)
+    monkeypatch.setattr(pd, "build_worker_runtime", builder)
+
+    pd.finalize_success(final, redis, None)
+
+    assert PipelineContextStore(redis, job.id).load()["input_path"] == job.filepath
+
+
+def test_partial_enqueue_stops_the_sub_jobs_already_queued(monkeypatch, tmp_path):
+    """The caller marks the job FAILED, so stages queued before the error must not run."""
+    from rq import Queue
+
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    redis = fakeredis.FakeRedis()
+    job = Job(
+        id="job-partial",
+        filename="m.mp3",
+        filepath=str(tmp_path / "m.mp3"),
+        status=JobStatus.QUEUED,
+        enable_diarization=False,
+    )
+    real_enqueue = Queue.enqueue
+    queued: list[RQJob] = []
+
+    def _enqueue(self, func, *args, **kwargs):
+        if func.__name__ == "run_assign_speakers":
+            raise ConnectionError("redis went away")
+        queued.append(real_enqueue(self, func, *args, **kwargs))
+        return queued[-1]
+
+    monkeypatch.setattr(Queue, "enqueue", _enqueue)
+
+    with pytest.raises(ConnectionError):
+        enqueue_pipeline(job, redis=redis, settings=_build_settings(ollama=""), filestore=_build_filestore(tmp_path))
+
+    assert [_stage_func(sub) for sub in queued] == ["run_preprocess", "run_transcribe_align"]
+    assert all(RQJob.fetch(sub.id, connection=redis).is_canceled for sub in queued)
+    # A stage a worker had already started is fenced off by the generation.
+    assert pd._current_generation(redis, job.id) > queued[0].meta["generation"]
+
+
+def _assert_only_the_retry_is_live(redis, job, runtime):
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    assert runtime.db.update_job.call_count == 1, "the late failure must not write the job again"
+    retried = _load_subjobs(redis, job.id)
+    assert retried, "the retry's sub-jobs must belong to the current generation"
+    assert {sub.meta["generation"] for sub in retried} == {pd._current_generation(redis, job.id)}
+    assert not any(sub.is_canceled for sub in retried)
+    assert PipelineContextStore(redis, job.id).load()["input_path"] == job.filepath
+
+
+@pytest.mark.parametrize("generation", [1, 3])
+def test_an_attempt_whose_counter_expired_can_end_only_once(generation):
+    from whisper_ui.worker.pipeline_dispatcher import _claim_attempt, _current_generation
+
+    redis = fakeredis.FakeRedis()
+
+    assert [_claim_attempt(redis, "job", generation) for _ in range(2)] == [True, False]
+    assert _current_generation(redis, "job") == generation + 1
+
+
+def _record_stop_commands(monkeypatch) -> list[str]:
+    """RQ reports a stage as started while its failure callback runs, so a stop
+    command to it would kill the callback before it writes FAILED."""
+    stopped: list[str] = []
+    monkeypatch.setattr(
+        "whisper_ui.worker.pipeline_callbacks.send_stop_job_command", lambda _redis, job_id: stopped.append(job_id)
+    )
+    return stopped
+
+
+def test_two_stages_failing_together_leave_a_retry_alone(monkeypatch, tmp_path):
+    """The second callback is already past its stale check when the first one
+    finishes and the user retries."""
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    redis = fakeredis.FakeRedis()
+    settings, filestore = _build_settings(ollama=""), _build_filestore(tmp_path)
+    job = Job(
+        id="job-two-failures",
+        filename="m.mp3",
+        filepath=str(tmp_path / "m.mp3"),
+        status=JobStatus.PROCESSING,
+        enable_diarization=True,
+    )
+    enqueue_pipeline(job, redis=redis, settings=settings, filestore=filestore)
+    stages = _by_stage(_load_subjobs(redis, job.id))
+
+    runtime, builder = _build_completion_runtime(redis, job, tmp_path)
+    _retry_as_soon_as_failed(runtime, job, redis, settings, filestore)
+    monkeypatch.setattr(pd, "build_worker_runtime", builder)
+
+    real_load = PipelineContextStore.load
+
+    def _load(self):
+        monkeypatch.setattr(PipelineContextStore, "load", real_load)
+        pd.finalize_failure(stages["run_transcribe_align"], redis, RuntimeError, RuntimeError("first"), None)
+        return real_load(self)
+
+    monkeypatch.setattr(PipelineContextStore, "load", _load)
+    pd.finalize_failure(stages["run_diarize"], redis, RuntimeError, RuntimeError("second"), None)
+
+    _assert_only_the_retry_is_live(redis, job, runtime)
+
+
+def test_a_failing_stage_does_not_stop_the_one_that_ends_the_attempt(monkeypatch, tmp_path):
+    """The other callback has the claim but has not written FAILED yet."""
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    redis = fakeredis.FakeRedis()
+    job = Job(
+        id="job-claimed",
+        filename="m.mp3",
+        filepath=str(tmp_path / "m.mp3"),
+        status=JobStatus.PROCESSING,
+        enable_diarization=True,
+    )
+    enqueue_pipeline(job, redis=redis, settings=_build_settings(ollama=""), filestore=_build_filestore(tmp_path))
+    stages = _by_stage(_load_subjobs(redis, job.id))
+    stages["run_transcribe_align"].set_status(RQJobStatus.STARTED)
+    stopped = _record_stop_commands(monkeypatch)
+
+    _, builder = _build_completion_runtime(redis, job, tmp_path)
+    monkeypatch.setattr(pd, "build_worker_runtime", builder)
+    real_load = PipelineContextStore.load
+
+    def _load(self):
+        assert pd._claim_attempt(redis, job.id, 1)
+        return real_load(self)
+
+    monkeypatch.setattr(PipelineContextStore, "load", _load)
+    pd.finalize_failure(stages["run_diarize"], redis, RuntimeError, RuntimeError("second"), None)
+
+    assert stopped == []
+
+
+def test_late_enqueue_error_leaves_a_retry_alone(monkeypatch, tmp_path):
+    """The first stage fails, and the user retries, while the rest of the
+    pipeline is still being enqueued."""
+    from rq import Queue
+
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    redis = fakeredis.FakeRedis()
+    settings, filestore = _build_settings(ollama=""), _build_filestore(tmp_path)
+    job = Job(id="job-late", filename="m.mp3", filepath=str(tmp_path / "m.mp3"), status=JobStatus.PROCESSING)
+    runtime, builder = _build_completion_runtime(redis, job, tmp_path)
+    _retry_as_soon_as_failed(runtime, job, redis, settings, filestore)
+    monkeypatch.setattr(pd, "build_worker_runtime", builder)
+
+    real_enqueue = Queue.enqueue
+
+    def _enqueue(self, func, *args, **kwargs):
+        if func.__name__ != "run_transcribe_align":
+            return real_enqueue(self, func, *args, **kwargs)
+        monkeypatch.setattr(Queue, "enqueue", real_enqueue)
+        failing = _by_stage(_load_subjobs(redis, job.id))["run_preprocess"]
+        failing.set_status(RQJobStatus.STARTED)
+        pd.finalize_failure(failing, redis, RuntimeError, RuntimeError("boom"), None)
+        raise ConnectionError("redis went away")
+
+    monkeypatch.setattr(Queue, "enqueue", _enqueue)
+    stopped = _record_stop_commands(monkeypatch)
+
+    # No error for the caller, which would otherwise mark the retried job FAILED.
+    assert enqueue_pipeline(job, redis=redis, settings=settings, filestore=filestore) is None
+
+    _assert_only_the_retry_is_live(redis, job, runtime)
+    assert stopped == []
+
+
+def test_late_enqueue_error_cancels_a_parallel_stage_that_was_not_recorded(monkeypatch, tmp_path):
+    """Diarize is in the queue, but the failing transcribe stage cannot know."""
+    from whisper_ui.worker import pipeline_dispatcher as pd
+
+    redis = fakeredis.FakeRedis()
+    settings, filestore = _build_settings(ollama=""), _build_filestore(tmp_path)
+    job = Job(
+        id="job-parallel",
+        filename="m.mp3",
+        filepath=str(tmp_path / "m.mp3"),
+        status=JobStatus.PROCESSING,
+        enable_diarization=True,
+    )
+    _, builder = _build_completion_runtime(redis, job, tmp_path)
+    monkeypatch.setattr(pd, "build_worker_runtime", builder)
+    real_record = pd._record_subjob
+    unrecorded = []
+
+    def _record(redis, parent_job_id, generation, sub_job_id):
+        sub = RQJob.fetch(sub_job_id, connection=redis)
+        if sub.meta["stage"] != "run_diarize":
+            return real_record(redis, parent_job_id, generation, sub_job_id)
+        unrecorded.append(sub)
+        failing = _by_stage(_load_subjobs(redis, job.id))["run_transcribe_align"]
+        pd.finalize_failure(failing, redis, RuntimeError, RuntimeError("boom"), None)
+        raise ConnectionError("redis went away")
+
+    monkeypatch.setattr(pd, "_record_subjob", _record)
+
+    assert enqueue_pipeline(job, redis=redis, settings=settings, filestore=filestore) is None
+    assert [sub.get_status() for sub in unrecorded] == [RQJobStatus.CANCELED]
+
+
 def test_stale_finalize_success_short_circuits_after_retry(monkeypatch, tmp_path):
     """Symmetric regression for R2-1: a stale attempt-1 success callback
     must not flip attempt 2's Job row to COMPLETED or persist a stale
@@ -1856,9 +2107,9 @@ def test_recover_stale_pipeline_jobs_recovers_stranded_queued_job(tmp_path):
 
 
 def test_recover_stale_pipeline_jobs_refreshes_ttl_of_spared_candidates(tmp_path):
-    """A spared candidate's generation/subjobs keys get their TTL re-armed so a
-    backlog deeper than PIPELINE_STATE_TTL_SECONDS cannot expire them and flip
-    a later liveness probe to a false 'dead' verdict."""
+    """A spared candidate's state keys get their TTL re-armed so a backlog
+    deeper than PIPELINE_STATE_TTL_SECONDS cannot expire them and flip a later
+    liveness probe to a false 'dead' verdict, or strand a stage without input."""
     from whisper_ui.storage.database import JobDatabase
     from whisper_ui.ui.labels import JOBS_STALE_ERROR
     from whisper_ui.worker import pipeline_dispatcher as pd
@@ -1878,8 +2129,9 @@ def test_recover_stale_pipeline_jobs_refreshes_ttl_of_spared_candidates(tmp_path
         gen_key = pd._generation_key(job.id)
         sub_key = pd._subjobs_key(job.id, int(redis.get(gen_key)))
         # Simulate keys nearing expiry after a long wait in a deep backlog.
-        redis.expire(gen_key, 60)
-        redis.expire(sub_key, 60)
+        ctx_key = f"whisper:ctx:{job.id}"
+        for key in (gen_key, sub_key, ctx_key):
+            redis.expire(key, 60)
 
         recovered = pd.recover_stale_pipeline_jobs(db, redis, timeout_seconds=60, error_message=JOBS_STALE_ERROR)
 
@@ -1887,6 +2139,7 @@ def test_recover_stale_pipeline_jobs_refreshes_ttl_of_spared_candidates(tmp_path
         assert db.get_job(job.id).status == JobStatus.PROCESSING
         assert redis.ttl(gen_key) > 60, "spared candidate's generation key TTL must be re-armed"
         assert redis.ttl(sub_key) > 60, "spared candidate's subjobs key TTL must be re-armed"
+        assert redis.ttl(ctx_key) > 60, "spared candidate's context TTL must be re-armed"
     finally:
         db.close()
 

@@ -3,7 +3,7 @@
 {# Transcript segments, shared by viewer.html and shared_viewer.html. Needs
    result, speaker_colors and media_available; copy_buttons adds a copy button
    to each line. A speaker's name shows where their turn starts. Lives inside
-   the page's Alpine component, which provides currentSegIdx and seekTo;
+   the page's Alpine component, which provides currentSegIdx and seekToLine;
    static/transcript.js searches the .segment-text spans. #}
 <div>
   {% for seg in result.segments %}
@@ -13,7 +13,7 @@
     {% if media_available %}
     <button type="button" class="timestamp-btn text-xs font-mono text-muted whitespace-nowrap pt-0.5"
             title="{{ labels.VIEWER_SEEK_TO }}"
-            @click="seekTo({{ seg.start }})">{{ seg.start|format_time }}</button>
+            @click="seekToLine({{ loop.index0 }})">{{ seg.start|format_time }}</button>
     {% else %}
     <code class="text-xs font-mono text-muted whitespace-nowrap pt-0.5">{{ seg.start|format_time }}</code>
     {% endif %}

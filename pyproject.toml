@@ -13,7 +13,7 @@ dependencies = [
 
 [project.optional-dependencies]
 frontend = [
-  "fastapi[standard]>=0.165.0,<1",
+  "fastapi[standard]>=0.166.0,<1",
   "python-docx>=1.0,<2",
   "argon2-cffi>=25.1.0,<26",
   # SessionMiddleware needs itsdangerous to sign session cookies. It is
@@ -37,8 +37,8 @@ ytdlp = [
   # The JavaScript challenge solvers. yt-dlp pins the exact version it needs
   # in its own [default]/[pin] extras; we depend on the package directly
   # because those extras drag in eight more packages this project does not
-  # use, so test_ejs_matches_the_installed_yt_dlp checks the coupling instead
-  # of the resolver. Without it every extraction reports "Signature solving
+  # use, so test_the_solvers_match_the_installed_yt_dlp checks the coupling
+  # instead of the resolver. Without it every extraction reports "Signature solving
   # failed" and silently loses formats, because both call sites pass quiet.
   "yt-dlp-ejs>=0.7.0",
 ]
@@ -241,14 +241,13 @@ js_runtime = "deno"
 js_runtime_provided_by = "image"
 
 # yt-dlp-ejs is pinned in this file's own dependencies and checked against the
-# installed yt-dlp by test_ejs_matches_the_installed_yt_dlp.
+# installed yt-dlp by test_the_solvers_match_the_installed_yt_dlp.
 ejs_coupling = "pinned"
 
-# YT_DLP_MARKERS_VERIFIED_AGAINST uses yt-dlp's own spelling
-# (yt_dlp.version.__version__, zero-padded), but this key is compared against
-# importlib.metadata.version("yt-dlp"), which drops leading zeros: 2026.08.19 is
-# measured as "2026.8.19". For 2026.11.23 the two spellings match; for a month or
-# day below 10, drop the zero here or the check fails.
+# The release YT_DLP_TRANSIENT_MARKERS was last checked against (see its comment
+# in core/constants.py). Compared with importlib.metadata.version("yt-dlp"),
+# which has a leading zero in some releases and not in others: 2026.08.19 is
+# measured as "2026.8.19", 2026.12.06 as is.
 markers_verified_against = "2026.11.23"
 
 # No PO Token provider is configured and no code reads one.

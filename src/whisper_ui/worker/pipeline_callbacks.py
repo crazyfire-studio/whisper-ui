@@ -47,7 +47,6 @@ if TYPE_CHECKING:
 
     from whisper_ui.core.models import Job
     from whisper_ui.storage.database import JobDatabase
-    from whisper_ui.worker.progress import RedisProgressReporter
 
 logger = logging.getLogger(__name__)
 
@@ -118,21 +117,31 @@ def format_failure_message(exc_type, exc_value) -> str:
     return ui_labels.JOBS_STAGE_FAILED_GENERIC
 
 
-def mark_failed(job: Job, db: JobDatabase, reporter: RedisProgressReporter, error_msg: str) -> None:
+def mark_failed(job: Job, db: JobDatabase, error_msg: str) -> None:
+    """Record FAILED in SQLite, as the last step of a finalizer.
+
+    The row is what lets the user retry. Anything the finalizer still did to
+    the job's shared Redis keys or files after it could hit the new attempt.
+    """
     job.status = JobStatus.FAILED
     job.error = error_msg[:ERROR_MAX_LENGTH]
     job.progress_message = f"Failed: {error_msg[:ERROR_DISPLAY_LENGTH]}"
     db.update_job(job)
-    reporter.fail(error_msg)
 
 
 def cancel_remaining_subjobs(
     redis: Redis,
     sibling_ids: list[str],
     *,
-    exclude: str,
+    exclude: str | None = None,
+    leave_started: bool = False,
 ) -> None:
     """Stop every sub-job in ``sibling_ids`` except the one named ``exclude``.
+
+    ``leave_started`` spares the ones RQ reports as started, for a caller that
+    does not have the claim on the attempt: RQ still says so while a failure
+    callback runs, and a stop would kill the callback that has the claim before
+    it writes FAILED.
 
     The caller is responsible for scoping ``sibling_ids`` to the current
     generation so stale callbacks cannot reach a fresh retry's sub-jobs.
@@ -160,9 +169,8 @@ def cancel_remaining_subjobs(
     keeps going so one stuck sibling cannot block the others. A sibling
     that keeps running after this returns (the SimpleWorker case above,
     or a forked worker mid-native-call) wastes its worker slot but
-    cannot corrupt state: ``finalize_failure`` bumps the generation
-    right after marking the parent FAILED, so every gated write from
-    the zombie stage is rejected.
+    cannot corrupt state: the callers bump the generation, so every gated
+    write from the zombie stage is rejected.
     """
     from rq.job import Job as RQJob
     from rq.job import JobStatus as RQJobStatus
@@ -179,6 +187,8 @@ def cancel_remaining_subjobs(
         # names the worker that ran it, and RQ 3 logs "Not working on job ...,
         # command ignored" at WARNING when that worker gets the command.
         if sub.get_status(refresh=False) == RQJobStatus.STARTED:
+            if leave_started:
+                continue
             try:
                 send_stop_job_command(redis, sub_id)
             except Exception:
