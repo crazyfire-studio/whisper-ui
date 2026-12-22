@@ -334,10 +334,13 @@ AUTH_SIGNED_IN_AS = "登入身分：{username}"
 AUTH_ADMIN_BADGE = "管理員"
 AUTH_RATE_LIMITED = "嘗試次數過多，請於 {minutes} 分鐘後再試。"
 AUTH_REGISTER_RATE_LIMITED = "註冊次數過多，請稍後再試。"
+AUTH_FORM_TOO_LARGE = "送出的資料過大，請重新填寫。"
 
 # -- Admin --
 ADMIN_USERS_HEADER = "使用者管理"
-ADMIN_USERS_DESCRIPTION = "新增、停用、變更權限或重設密碼。停用會立即作廢該使用者所有 session。"
+ADMIN_USERS_DESCRIPTION = (
+    "新增、停用、變更權限或重設密碼。停用或重設密碼會立即作廢該使用者所有 session，重設密碼也會撤銷其 API 金鑰。"
+)
 ADMIN_USER_COL_USERNAME = "使用者"
 ADMIN_USER_COL_ROLE = "角色"
 ADMIN_USER_COL_STATUS = "狀態"

@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
+from whisper_ui.core.constants import SIGN_IN_FORM_MAX_BYTES
 from whisper_ui.core.logging_setup import reset_request_context, set_request_context
 from whisper_ui.web.auth import AuthMiddleware
 from whisper_ui.web.deps import templates
@@ -320,6 +321,12 @@ def create_app() -> FastAPI:
         max_bytes=settings.max_upload_request_size,
         paths=frozenset({"/upload", "/api/v1/transcribe"}),
         message=ui_labels.UPLOAD_REQUEST_TOO_LARGE.format(limit=format_size(settings.max_upload_request_size)),
+    )
+    application.add_middleware(
+        UploadSizeLimitMiddleware,
+        max_bytes=SIGN_IN_FORM_MAX_BYTES,
+        paths=frozenset({"/login", "/register"}),
+        message=ui_labels.AUTH_FORM_TOO_LARGE,
     )
     application.add_middleware(SecurityHeadersMiddleware)
     application.add_middleware(AuthMiddleware)

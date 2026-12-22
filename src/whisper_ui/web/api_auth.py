@@ -4,27 +4,29 @@ API keys are stored as SHA-256 hashes in the ``api_keys`` table. The raw
 key is returned once at creation time and never stored. Lookup is by a
 short prefix (first 8 chars of the hex key) to avoid a full table scan,
 then verified by comparing the hash.
+
+``AuthMiddleware`` calls :func:`authenticate`, which needs only a header. A
+FastAPI dependency would run after the request body has been parsed, so anyone
+could make the server store an upload before being refused.
 """
 
 from __future__ import annotations
 
 import hashlib
-import logging
 import secrets
-from typing import Annotated
-
-from fastapi import Depends, HTTPException, Request, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from typing import TYPE_CHECKING
 
 from whisper_ui.storage import users_repo
-from whisper_ui.web.auth import CurrentUser
 
-logger = logging.getLogger(__name__)
-
-_bearer_scheme = HTTPBearer(auto_error=False)
+if TYPE_CHECKING:
+    import sqlite3
 
 API_KEY_PREFIX = "wui_"
 API_KEY_BYTES = 32
+
+
+class InvalidApiKeyError(Exception):
+    """The request carries no usable API key."""
 
 
 def generate_api_key() -> str:
@@ -39,50 +41,29 @@ def key_prefix(raw_key: str) -> str:
     return raw_key[len(API_KEY_PREFIX) : len(API_KEY_PREFIX) + 8]
 
 
-async def get_api_user(
-    request: Request,
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
-) -> CurrentUser:
-    if credentials is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing API key",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+def authenticate(conn: sqlite3.Connection, authorization: str | None) -> users_repo.User:
+    """Return the active user whose key the ``Authorization`` header carries.
 
-    raw_key = credentials.credentials
+    Raises :class:`InvalidApiKeyError` with a message for the client.
+    """
+    scheme, _, raw_key = (authorization or "").partition(" ")
+    raw_key = raw_key.strip()
+    if scheme.lower() != "bearer" or not raw_key:
+        raise InvalidApiKeyError("Missing API key")
     if not raw_key.startswith(API_KEY_PREFIX):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid API key format",
-        )
+        raise InvalidApiKeyError("Invalid API key format")
 
-    db = request.app.state.db
-    prefix = key_prefix(raw_key)
-    key_hash = hash_api_key(raw_key)
-
-    row = db.conn.execute(
-        "SELECT * FROM api_keys WHERE prefix = ? AND key_hash = ? AND is_active = 1",
-        (prefix, key_hash),
+    row = conn.execute(
+        "SELECT id, user_id FROM api_keys WHERE prefix = ? AND key_hash = ? AND is_active = 1",
+        (key_prefix(raw_key), hash_api_key(raw_key)),
     ).fetchone()
-
     if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or revoked API key",
-        )
+        raise InvalidApiKeyError("Invalid or revoked API key")
 
-    user_row = users_repo.get_user_by_id(db.conn, row["user_id"])
-    if user_row is None or not user_row.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User account is deactivated",
-        )
+    user = users_repo.get_user_by_id(conn, row["user_id"])
+    if user is None or not user.is_active:
+        raise InvalidApiKeyError("User account is deactivated")
 
-    db.conn.execute(
-        "UPDATE api_keys SET last_used_at = datetime('now') WHERE id = ?",
-        (row["id"],),
-    )
-    db.conn.commit()
-
-    return CurrentUser(id=user_row.id, username=user_row.username, is_admin=user_row.is_admin)
+    conn.execute("UPDATE api_keys SET last_used_at = datetime('now') WHERE id = ?", (row["id"],))
+    conn.commit()
+    return user

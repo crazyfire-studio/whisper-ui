@@ -215,14 +215,18 @@ def dummy_verify(password: str) -> None:
 
 
 def store_password_hash(conn: sqlite3.Connection, user_id: int, new_hash: str) -> None:
-    """Replace a user's password hash and bump session_version to invalidate
-    every existing session on that account.
+    """Replace a user's password hash and end the access given out before.
+
+    Bumping ``session_version`` invalidates every session on the account, and
+    its API keys are revoked with it.
     """
-    conn.execute(
-        "UPDATE users SET password_hash = ?, session_version = session_version + 1, updated_at = ? WHERE id = ?",
-        (new_hash, _now(), user_id),
-    )
-    conn.commit()
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            "UPDATE users SET password_hash = ?, session_version = session_version + 1, updated_at = ? WHERE id = ?",
+            (new_hash, _now(), user_id),
+        )
+        conn.execute("UPDATE api_keys SET is_active = 0 WHERE user_id = ?", (user_id,))
 
 
 def set_active(conn: sqlite3.Connection, user_id: int, active: bool) -> None:
