@@ -2027,6 +2027,22 @@ class TestViewerRoutes:
         assert "filename*=UTF-8''" in cd
         assert "%E6%B8%AC%E8%A9%A6%E9%9F%B3%E6%AA%94" in cd
 
+    @pytest.mark.parametrize(
+        ("filename", "source_url", "saved_as"),
+        [
+            ("AI/ML 5.5 demo", "https://www.youtube.com/watch?v=abc123", "AI_ML 5.5 demo.srt"),
+            ("ML 5.5 demo.mp4", None, "ML 5.5 demo.srt"),
+        ],
+    )
+    def test_an_export_keeps_the_whole_video_title(self, client, db, filestore, filename, source_url, saved_as):
+        job = Job(filename=filename, status=JobStatus.COMPLETED, language="zh", source_url=source_url)
+        job.result_path = str(filestore.save_result(job.id, TranscriptResult(segments=[], language="zh")))
+        db.insert_job(job)
+
+        resp = client.get(f"/viewer/{job.id}/export/srt")
+
+        assert f'filename="{saved_as}"' in resp.headers["content-disposition"]
+
 
 def _create_shared_job(db, filestore) -> Job:
     """A COMPLETED upload job with audio, one segment, and a share token."""
