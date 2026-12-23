@@ -18,7 +18,19 @@ logger = logging.getLogger(__name__)
 SUPPORTED_EXTENSIONS = {".mp3", ".wav", ".m4a", ".flac", ".ogg", ".wma", ".aac", ".opus", ".mp4", ".webm", ".mkv"}
 
 
+def preprocessed_path(input_path: str | Path, attempt: int) -> Path:
+    """Return where attempt number ``attempt`` puts the WAV of ``input_path``.
+
+    The number keeps an earlier attempt that is still running from overwriting
+    this one's file, or from deleting it when it fails.
+    """
+    return Path(input_path).with_suffix(f".{attempt}.16k.wav")
+
+
 class PreprocessStage:
+    def __init__(self, attempt: int = 0) -> None:
+        self._attempt = attempt
+
     @property
     def name(self) -> str:
         return "preprocess"
@@ -31,7 +43,10 @@ class PreprocessStage:
         if on_progress:
             on_progress(0.0, PREPROCESS_CONVERTING)
 
-        output_path = input_path.with_suffix(".16k.wav")
+        output_path = preprocessed_path(input_path, self._attempt)
+        # Left by a worker that was killed, so that no callback deleted them.
+        for earlier in range(self._attempt):
+            preprocessed_path(input_path, earlier).unlink(missing_ok=True)
 
         cmd = [
             "ffmpeg",
@@ -55,9 +70,7 @@ class PreprocessStage:
         except FileNotFoundError as err:
             raise PreprocessError("FFmpeg not found. Please install FFmpeg.") from err
         except subprocess.TimeoutExpired as err:
-            # ffmpeg -y may have produced a partial WAV; audio_path is not in
-            # the context yet, so the runtime's cleanup hook can never reach
-            # it — remove it here or a permanently-kept FAILED job leaks it.
+            # ffmpeg -y may have produced a partial WAV.
             output_path.unlink(missing_ok=True)
             raise PreprocessError(f"Audio conversion timed out (>{FFMPEG_CONVERT_TIMEOUT}s).") from err
         if result.returncode != 0:

@@ -107,6 +107,33 @@ def test_get_source_media_path_finds_downloaded_video(filestore: FileStore):
     assert filestore.get_source_media_path("yt") == path
 
 
+def test_an_earlier_attempts_download_cannot_replace_the_retrys(filestore: FileStore):
+    """An attempt can still be downloading after its job was failed and retried."""
+    first = filestore.prepare_download_dir("yt", 1)
+    (first / "video.f137.mp4").write_bytes(b"partial")
+    filestore.delete_downloads("yt")
+    assert not first.exists()
+    second = filestore.prepare_download_dir("yt", 2)
+    (second / "video.mp4").write_bytes(b"complete")
+
+    first.mkdir()
+    (first / "video.mp4").write_bytes(b"late")
+
+    assert filestore.get_source_media_path("yt") == second / "video.mp4"
+    assert (second / "video.mp4").read_bytes() == b"complete"
+
+
+def test_a_retry_removes_a_download_from_before_attempts_had_directories(filestore: FileStore):
+    save_upload(filestore, "yt", "video.mp4", b"old layout")
+    filestore.delete_downloads("yt")
+    assert filestore.get_source_media_path("yt") is None
+
+
+def test_an_upload_named_like_a_download_directory_is_not_one(filestore: FileStore):
+    save_upload(filestore, "up", "download-notes.mp3", b"audio")
+    assert filestore.get_source_media_path("up") is None
+
+
 def test_get_source_media_path_ignores_directory_matching_glob(filestore: FileStore):
     """Path.glob also matches directories; a dir named video.* must not be
     served as the downloaded media file."""

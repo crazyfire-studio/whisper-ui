@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -9,14 +10,16 @@ import pytest
 from whisper_ui.core.exceptions import PipelineError
 from whisper_ui.core.models import Job, JobStatus
 from whisper_ui.pipeline.progress_bands import build_stage_weights
+from whisper_ui.storage.filestore import FileStore
 from whisper_ui.worker.context_store import PipelineContextStore
-from whisper_ui.worker.runtime import WorkerRuntime
+from whisper_ui.worker.runtime import WorkerRuntime, cleanup_preprocessed_audio
 from whisper_ui.worker.stage_tasks import (
     _banded_progress,
     _execute_stage,
     _run_single_stage,
     pick_stage_weights,
     run_diarize,
+    run_download,
     run_postprocess,
     run_preprocess,
 )
@@ -205,6 +208,72 @@ def test_run_preprocess_seeds_input_path_for_file_upload(monkeypatch):
     assert stored["input_path"] == "/tmp/audio.mp3"
     assert stored["audio_path"] == "/tmp/16k.wav"
     assert stored["duration"] == pytest.approx(42.0)
+
+
+def _as_attempt(monkeypatch, fake_redis, job: Job, *, attempt: int, current: int) -> PipelineContextStore:
+    """Run stage tasks as ``attempt`` of a job whose latest attempt is ``current``."""
+    monkeypatch.setattr("whisper_ui.worker.stage_tasks._current_generation", lambda: attempt)
+    store = PipelineContextStore(fake_redis, job.id)
+    fake_redis.set(store.generation_key, current)
+    return store
+
+
+def test_a_superseded_attempt_does_not_download_into_the_retrys_directory(monkeypatch):
+    """A stage cannot be stopped between being dequeued and starting its work."""
+    fake_redis = fakeredis.FakeRedis()
+    job = Job(id="job-late", status=JobStatus.PROCESSING, source_url="https://youtu.be/x")
+    _install_fake_runtime(monkeypatch, fake_redis, job)
+    store = _as_attempt(monkeypatch, fake_redis, job, attempt=1, current=3)
+    retry = {"download_dir": "/data/job-late/download-3", "input_path": "/data/job-late/download-3/video.mp4"}
+    store.initialize(retry)
+
+    with patch("whisper_ui.worker.stage_tasks.DownloadStage") as stage:
+        with pytest.raises(PipelineError, match="superseded"):
+            run_download(job.id)
+        stage.return_value.execute.assert_not_called()
+
+    assert store.load() == retry
+
+
+def test_a_download_queued_before_an_upgrade_starts_in_an_empty_directory(monkeypatch, tmp_path):
+    """Its context names the job's own directory, where an old video may be.
+    yt-dlp takes a file that is already there for a finished download."""
+    fake_redis = fakeredis.FakeRedis()
+    job = Job(id="job-queued", status=JobStatus.PROCESSING, source_url="https://youtu.be/x")
+    runtime = _install_fake_runtime(monkeypatch, fake_redis, job)
+    filestore = FileStore(upload_dir=tmp_path / "up", output_dir=tmp_path / "out")
+    runtime.filestore.prepare_download_dir = filestore.prepare_download_dir
+    store = _as_attempt(monkeypatch, fake_redis, job, attempt=2, current=2)
+    job_dir = filestore.prepare_upload_dir(job.id)
+    (job_dir / "video.mp4").write_bytes(b"old")
+    store.initialize({"source_url": job.source_url, "download_dir": str(job_dir)})
+
+    with patch("whisper_ui.worker.stage_tasks.DownloadStage") as stage:
+        stage.return_value.execute.side_effect = lambda context, on_progress: {"input_path": context["download_dir"]}
+        run_download(job.id)
+
+    assert list(Path(store.load()["input_path"]).iterdir()) == []
+
+
+def test_the_wav_of_a_killed_preprocess_can_be_found(monkeypatch, tmp_path):
+    """A failed upload is kept for a retry, and an unfinished WAV with it."""
+    fake_redis = fakeredis.FakeRedis()
+    source = tmp_path / "talk.mp3"
+    source.write_bytes(b"mp3")
+    job = Job(id="job-killed", status=JobStatus.PROCESSING, filepath=str(source))
+    _install_fake_runtime(monkeypatch, fake_redis, job)
+    store = _as_attempt(monkeypatch, fake_redis, job, attempt=1, current=1)
+
+    def killed_while_converting(cmd, **kwargs):
+        Path(cmd[-1]).write_bytes(b"half")
+        raise SystemExit
+
+    monkeypatch.setattr("whisper_ui.pipeline.preprocess.subprocess.run", killed_while_converting)
+    with pytest.raises(SystemExit):
+        run_preprocess(job.id)
+    cleanup_preprocessed_audio(store.load())
+
+    assert list(tmp_path.iterdir()) == [source]
 
 
 def test_run_diarize_only_persists_declared_output_keys(monkeypatch):
