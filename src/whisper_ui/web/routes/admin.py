@@ -250,12 +250,13 @@ async def admin_jobs_list_fragment(
     admin: AdminUserDep,
     status: str = "",
     page: int = 0,
+    q: str = "",
 ):
     """Admin counterpart of ``/jobs/list``: the htmx-polled list fragment with
     no owner filter, so it stays in the ``/admin/jobs`` context (owner badges,
     admin filter/pagination URLs)."""
     status = normalize_status_filter(status)
-    ctx = await build_list_context(db, redis, filestore, status, page, owner_id=None)
+    ctx = await build_list_context(db, redis, filestore, status, page, owner_id=None, q=q)
     _add_admin_list_context(ctx, db)
     # Fragment-only OOB chip-count spans — same contract as /jobs/list.
     ctx["oob_counts"] = True

@@ -75,7 +75,9 @@ class PreprocessStage:
             raise PreprocessError(f"Audio conversion timed out (>{FFMPEG_CONVERT_TIMEOUT}s).") from err
         if result.returncode != 0:
             output_path.unlink(missing_ok=True)
-            raise PreprocessError(f"FFmpeg failed: {result.stderr[:STDERR_MAX_LENGTH]}")
+            # ffmpeg prints its version and the input's metadata first; the
+            # reason it failed comes last.
+            raise PreprocessError(f"FFmpeg failed: {result.stderr.strip()[-STDERR_MAX_LENGTH:]}")
 
         duration = get_audio_duration_seconds(output_path, job_id=context.get("parent_job_id")) or 0.0
 

@@ -57,6 +57,7 @@ _TWITTER_HOSTS = {
 # while still rejecting any non-numeric segment. ASCII-only ([0-9], not \d) so
 # unicode digits cannot slip into the canonical URL.
 _TWEET_ID_RE = re.compile(r"^[0-9]{1,25}$")
+_TWEET_VIDEO_RE = re.compile(r"/[0-9]+(/video/[1-9][0-9]?)/?$")
 
 
 def _parse_with_scheme(url: str, error_cls: type[ValueError]):
@@ -254,7 +255,8 @@ def validate_twitter_url(url: str) -> str:
 
     Raises TwitterURLError for non-post URLs (profiles, threads, Spaces).
     Returns a canonical URL: https://x.com/i/status/{id} (handle and any
-    tracking query params such as ?s=20 are dropped).
+    tracking query params such as ?s=20 are dropped). A trailing /video/{n}
+    is kept: it names one video of a post that has several.
     """
     url = url.strip()
     if not url:
@@ -276,7 +278,9 @@ def validate_twitter_url(url: str) -> str:
             "(e.g. https://x.com/user/status/123...), not a profile or Space."
         )
 
-    return urlunparse(("https", "x.com", f"/i/status/{tweet_id}", "", "", ""))
+    video = _TWEET_VIDEO_RE.search(parsed.path)
+    path = f"/i/status/{tweet_id}" + (video.group(1) if video else "")
+    return urlunparse(("https", "x.com", path, "", "", ""))
 
 
 def _extract_tweet_id(path: str) -> str | None:

@@ -125,7 +125,9 @@ Open <http://localhost:8080> in your browser.
 > **`REDIS_PASSWORD` is required.** Every `docker compose` command stops with
 > `set REDIS_PASSWORD in .env` until it is set. The bundled Redis holds pickled
 > RQ jobs, so an unauthenticated Redis lets anyone who reaches it run code in
-> the workers. Changing the password later only needs `docker compose up -d`.
+> the workers. After changing the password, run `docker compose up -d` with the
+> same `--profile` options as before; without them the workers keep the old
+> password.
 
 ### Pre-built Images
 

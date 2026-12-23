@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
@@ -9,7 +8,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from whisper_ui.core.constants import VIEWER_SEARCH_SEGMENT_LIMIT
 from whisper_ui.core.models import Job, JobStatus
 from whisper_ui.storage import users_repo
-from whisper_ui.web.deps import DbDep, FileStoreDep, make_content_disposition, templates
+from whisper_ui.web.deps import DbDep, FileStoreDep, download_filename, make_content_disposition, templates
 
 from .viewer import _MEDIA_MIME_TYPES, _VIDEO_EXTENSIONS, _build_speaker_colors
 
@@ -83,7 +82,7 @@ async def shared_media(share_token: str, db: DbDep, filestore: FileStoreDep):
 
     ext = media_path.suffix.lower()
     mime = _MEDIA_MIME_TYPES.get(ext, "application/octet-stream")
-    filename = f"{Path(job.filename).stem}{ext}"
+    filename = download_filename(job, ext)
 
     return FileResponse(
         path=media_path,

@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from whisper_ui.core.constants import STDERR_MAX_LENGTH
 from whisper_ui.core.exceptions import PreprocessError
 from whisper_ui.pipeline.preprocess import PreprocessStage
 
@@ -86,11 +87,11 @@ def test_ffmpeg_failure_removes_partial_wav(mock_run, tmp_path):
 
     def run_then_fail(cmd, **kwargs):
         partial.write_bytes(b"half-written")
-        return MagicMock(returncode=1, stderr="boom")
+        return MagicMock(returncode=1, stderr="ffmpeg version 7\n" + "x" * STDERR_MAX_LENGTH + "\nInvalid data found\n")
 
     mock_run.side_effect = run_then_fail
     stage = PreprocessStage()
-    with pytest.raises(PreprocessError, match="FFmpeg failed"):
+    with pytest.raises(PreprocessError, match=r"Invalid data found$"):  # the reason, not the banner before it
         stage.execute({"input_path": str(src)})
     assert not partial.exists()
 

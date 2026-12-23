@@ -9,6 +9,10 @@ DOWNLOAD_IN_PROGRESS = "正在下載音訊..."
 DOWNLOAD_GDRIVE_IN_PROGRESS = "正在從 Google Drive 下載檔案..."
 DOWNLOAD_DONE = "音訊下載完成。"
 DOWNLOAD_TWITTER_RESTRICTED = "無法下載此貼文，可能需要登入、內容受限，或影片為 X 直播/Spaces（目前不支援）。"
+DOWNLOAD_SEVERAL_VIDEOS = (
+    "這則貼文有 {count} 支影片。請在 X 點開要轉錄的那支，改貼它的網址，"
+    "或在貼文網址後面加上 /video/編號（貼文中的照片也算一個編號）。"
+)
 DOWNLOAD_SOURCE_TRANSIENT = "來源暫時無法回應（可能正在限流或維護中），請稍後再試一次。"
 DOWNLOAD_GDRIVE_UNAVAILABLE = (
     "無法下載這個 Google Drive 檔案：請確認分享設定為「知道連結的任何人」，"

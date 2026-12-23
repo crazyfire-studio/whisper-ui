@@ -70,19 +70,27 @@ def _build_media_available_map(filestore, jobs: list[Job]) -> dict[str, bool]:
     }
 
 
-async def build_list_context(db: JobDatabase, redis, filestore, status: str, page: int, owner_id: int | None) -> dict:
+async def build_list_context(
+    db: JobDatabase, redis, filestore, status: str, page: int, owner_id: int | None, q: str = ""
+) -> dict:
     status_filter = status or None
+    search = q.strip()
     # Chip counts ride along on every list render so the polled fragment can
     # refresh the sticky-header badges out-of-band (_job_list.html); without
     # this the header reads stale counts until a full page reload.
     status_counts = db.get_status_counts(owner_id=owner_id)
-    total_count = status_counts.get(status_filter, 0) if status_filter else sum(status_counts.values())
+    if search:
+        total_count = db.count_matching_jobs(search, status=status_filter, owner_id=owner_id)
+    else:
+        total_count = status_counts.get(status_filter, 0) if status_filter else sum(status_counts.values())
     total_pages = max(1, math.ceil(total_count / DEFAULT_JOBS_PER_PAGE))
     page = max(0, page)
     page = min(page, total_pages - 1)
 
     offset = page * DEFAULT_JOBS_PER_PAGE
-    jobs = db.list_jobs_filtered(status=status_filter, limit=DEFAULT_JOBS_PER_PAGE, offset=offset, owner_id=owner_id)
+    jobs = db.list_jobs_filtered(
+        status=status_filter, limit=DEFAULT_JOBS_PER_PAGE, offset=offset, owner_id=owner_id, search=search
+    )
 
     groups = _group_jobs_by_batch(jobs)
     batch_ids = {key for key, _ in groups if not key.startswith("_single:")}
@@ -99,6 +107,7 @@ async def build_list_context(db: JobDatabase, redis, filestore, status: str, pag
         "media_available_map": media_available_map,
         "has_active": any(status_counts.get(s.value) for s in (JobStatus.QUEUED, JobStatus.PROCESSING)),
         "status": status,
+        "search": search,
         "page": page,
         "total_pages": total_pages,
         "total_count": total_count,
@@ -135,12 +144,13 @@ async def jobs_list_fragment(
     user: CurrentUserDep,
     status: str = "",
     page: int = 0,
+    q: str = "",
 ):
     # Mirror jobs_page / admin_jobs_list_fragment: reset an unknown status so
     # the poll does not keep re-requesting with a bogus filter (and the
     # wrapper's hx-get URL stays clean).
     status = normalize_status_filter(status)
-    ctx = await build_list_context(db, redis, filestore, status, page, owner_filter(user))
+    ctx = await build_list_context(db, redis, filestore, status, page, owner_filter(user), q)
     # Fragment-only: lets _job_list.html emit the OOB chip-count spans (the
     # full page renders the chips itself — duplicating the ids there breaks
     # the OOB targeting).
