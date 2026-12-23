@@ -7,6 +7,63 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [3.3.1] - 2026-12-23
+
+Fixes for jobs that hang when a worker is stopped or killed, and for everyday
+faults: the job search, "Delete all" on a filtered batch, copy buttons without
+HTTPS and the names of downloaded files.
+
+### Deploy notes
+
+- `compose.yml` changed: workers now get 30 seconds to stop. Update the checkout
+  together with the images. No `.env` change and no database migration.
+- Let running jobs finish first. The workers that this update stops are still
+  the old ones, so a job they are running can hang as before. From the next
+  update on, such a job fails within seconds and can be retried.
+- Recreate the frontend and every worker together.
+
+### Changed
+
+- The search box on the job list searches every page, by file name, source URL
+  and playlist title, and works together with the status filter (#361).
+- An X post with several videos fails with a message that asks for the link of
+  one of them, instead of transcribing the first. A link that ends in
+  `/video/2` now selects that video (#361).
+
+### Fixed
+
+- A job whose worker is stopped, or whose process is killed, fails at once and
+  can be retried. It used to stay in progress until the stale check, hours
+  later. A GPU worker that is itself killed is still left to that check (#360).
+- A retry no longer shares its download and audio files with an earlier attempt
+  that is still running (#360).
+- "Delete all" on a batch deletes only the jobs shown when the list is filtered
+  or searched. It also deleted finished transcripts that the filter hid (#361).
+- The copy buttons of a transcript line and of a new API key work without HTTPS
+  (#361).
+- A download keeps the whole video title in its file name, also after a dot or
+  a slash (#361).
+- Running jobs show their last saved progress instead of 0% while Redis cannot
+  be read (#359).
+- The log keeps the reason why ffmpeg failed instead of its version banner
+  (#361).
+- Cancelled pipeline stages expire from Redis after a week. Those cancelled
+  before this version stay (#356).
+
+### Security
+
+- A session that ended with a password reset or a deactivation can no longer
+  create an API key through a request that was already under way (#358).
+
+### Documentation
+
+- Changing the Redis password also needs the worker profiles, or the workers
+  keep the old one (#361).
+
+### Development
+
+- A test runs the web app's startup and shutdown (#357).
+
 ## [3.3.0] - 2026-12-22
 
 A REST API for scripts and agents, and `breeze-asr-25`, a model trained on
@@ -1463,7 +1520,8 @@ Error` JSON body while logging the full traceback, so an
   classification, missing-job handling) are now covered by unit tests
   in `test_pipeline_dispatcher.py` and `test_stage_tasks.py`.
 
-[Unreleased]: https://github.com/crazyfire-studio/whisper-ui/compare/v3.3.0...HEAD
+[Unreleased]: https://github.com/crazyfire-studio/whisper-ui/compare/v3.3.1...HEAD
+[3.3.1]: https://github.com/crazyfire-studio/whisper-ui/releases/tag/v3.3.1
 [3.3.0]: https://github.com/crazyfire-studio/whisper-ui/releases/tag/v3.3.0
 [3.2.0]: https://github.com/crazyfire-studio/whisper-ui/releases/tag/v3.2.0
 [3.1.2]: https://github.com/crazyfire-studio/whisper-ui/releases/tag/v3.1.2
