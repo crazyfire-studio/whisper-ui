@@ -3113,6 +3113,25 @@ class TestBatchRoutes:
         for job in jobs:
             assert db.get_job(job.id) is None
 
+    @pytest.mark.parametrize("query", ["status=failed", "q=a", "status=failed&q=a"])
+    def test_delete_all_covers_only_the_jobs_the_filter_shows(self, client, db, query):
+        """Neither what the filter hides nor what is on another page."""
+        batch_id = "d" * 32
+        for name, status in (("b.mp3", JobStatus.FAILED), ("a.mp3", JobStatus.COMPLETED)):
+            db.insert_job(Job(filename=name, status=status, batch_id=batch_id))
+        for _ in range(DEFAULT_JOBS_PER_PAGE + 1):
+            db.insert_job(Job(filename="a.mp3", status=JobStatus.FAILED, batch_id=batch_id))
+        before = {job.id for job in db.list_jobs_by_batch(batch_id)}
+        html = client.get(f"/jobs/list?{query}").text
+        shown = set(re.findall(r'id="job-([0-9a-f]{32})"', html))
+        job_ids, filtered = re.search(rf"deleteBatch\('{batch_id}', '([^']+)'.split\(','\), (\w+)\)", html).groups()
+        assert filtered == "true"
+
+        assert client.post("/jobs/bulk/delete", data={"job_ids": job_ids}).status_code == 204
+
+        assert len(shown) == DEFAULT_JOBS_PER_PAGE
+        assert before - {job.id for job in db.list_jobs_by_batch(batch_id)} == shown
+
     def test_retry_batch_emits_summary_log(self, client, db, caplog):
         import logging as _logging
 

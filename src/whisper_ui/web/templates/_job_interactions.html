@@ -179,10 +179,9 @@ function registerJobSelectionStore() {
     },
     // Undoable instead of confirmed (static/undo-delete.js): the rows go at
     // once, and the request follows when the undo time is up.
-    bulkDelete() {
-      const ids = Array.from(this.items.keys());
+    bulkDelete(ids = Array.from(this.items.keys())) {
       if (!ids.length) return;
-      this.clear();
+      ids.forEach(id => this.items.delete(id));
       Alpine.store('undoDelete').schedule({
         keys: ids,
         message: '{{ labels.UNDO_DELETED_MANY }}'.replace('{count}', ids.length),
@@ -193,6 +192,23 @@ function registerJobSelectionStore() {
           return sendDelete('/jobs/bulk/delete', { method: 'POST', body: formData }, keepalive)
             .then(resp => this._reportBulk(resp));
         },
+      });
+    },
+    // The whole batch, with its jobs on other pages. A filtered list hides some
+    // of them, so then only the jobs shown. The filter's own controls count
+    // too: the list keeps its old rows until the response arrives.
+    deleteBatch(batchId, shownIds, filtered) {
+      const controls = ['#job-status', '#job-search'].map(id => document.querySelector(id)?.value.trim());
+      if (filtered || controls.some(Boolean)) {
+        // The button stays, and a second delete would end the time to undo the first.
+        this.bulkDelete(shownIds.filter(id => !Alpine.store('undoDelete').isPending(id)));
+        return;
+      }
+      Alpine.store('undoDelete').schedule({
+        keys: [batchId],
+        message: '{{ labels.UNDO_DELETED_BATCH }}',
+        hide: ['#job-group-' + batchId],
+        commit: (keepalive) => sendDelete(`/jobs/batch/${batchId}`, { method: 'DELETE' }, keepalive),
       });
     },
     _runBulk(action) {

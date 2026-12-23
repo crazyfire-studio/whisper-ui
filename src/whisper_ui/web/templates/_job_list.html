@@ -79,12 +79,7 @@
         {% endif %}
         {% if bi.all_done %}
         <button class="btn btn-sm btn-ghost text-error"
-                @click.stop="$store.undoDelete.schedule({
-                  keys: ['{{ group_key }}'],
-                  message: '{{ labels.UNDO_DELETED_BATCH }}',
-                  hide: ['#job-group-{{ group_key }}'],
-                  commit: (keepalive) => sendDelete('/jobs/batch/{{ group_key }}', { method: 'DELETE' }, keepalive)
-                })">{{ labels.JOBS_BATCH_DELETE_ALL }}</button>
+                @click.stop="$store.jobSelection.deleteBatch('{{ group_key }}', '{{ group_jobs|map(attribute='id')|join(',') }}'.split(','), {{ 'true' if status or search else 'false' }})">{{ labels.JOBS_BATCH_DELETE_ALL }}</button>
         {% endif %}
       </div>
       {% for job in group_jobs %}
