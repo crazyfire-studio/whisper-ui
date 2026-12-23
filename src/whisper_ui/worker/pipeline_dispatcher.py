@@ -314,7 +314,6 @@ def enqueue_pipeline(
     }
     if job.source_url:
         initial_context["source_url"] = job.source_url
-        initial_context["download_dir"] = str(filestore.prepare_upload_dir(job.id))
         initial_context["input_path"] = ""
     else:
         initial_context["input_path"] = job.filepath or ""
@@ -323,6 +322,10 @@ def enqueue_pipeline(
     # stale writer from the previous attempt sees the new value and drops
     # its write the next time it calls update_if_generation_matches.
     generation = _bump_generation(redis, job.id)
+    if job.source_url:
+        # Here and not in the download stage, because a late stage of an earlier
+        # attempt would delete the files of this one.
+        filestore.delete_downloads(job.id)
 
     # Own the progress-hash lifecycle here so the seed is self-contained: a
     # retry must not leave the previous attempt's ``error``/``result_path``

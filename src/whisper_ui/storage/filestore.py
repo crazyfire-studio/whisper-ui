@@ -13,6 +13,9 @@ logger = logging.getLogger(__name__)
 # Under the upload root; job ids are UUIDs, so no job directory has this name.
 _DETACHED_DIR = ".reclaim"
 
+# Under a URL job's upload directory, followed by the attempt's number.
+_DOWNLOAD_DIR_PREFIX = "download-"
+
 
 class FileStore:
     def __init__(self, upload_dir: Path, output_dir: Path) -> None:
@@ -22,15 +25,45 @@ class FileStore:
         self._output_dir.mkdir(parents=True, exist_ok=True)
 
     def prepare_upload_dir(self, job_id: str) -> Path:
-        """Create (if needed) and return the upload directory for *job_id*.
-
-        Callers that need the directory itself — the URL download stages write
-        ``video.<ext>`` into it — use this instead of the
-        ``prepare_upload_path(job_id, "_").parent`` sentinel idiom.
-        """
+        """Create (if needed) and return the upload directory for *job_id*."""
         job_dir = self._upload_dir / job_id
         job_dir.mkdir(parents=True, exist_ok=True)
         return job_dir
+
+    def prepare_download_dir(self, job_id: str, attempt: int) -> Path:
+        """Create (if needed) and return the directory *attempt* downloads into.
+
+        An earlier attempt that is still running keeps writing to its own, so
+        it cannot replace the files of this one.
+        """
+        download_dir = self.prepare_upload_dir(job_id) / f"{_DOWNLOAD_DIR_PREFIX}{attempt}"
+        download_dir.mkdir(exist_ok=True)
+        return download_dir
+
+    def delete_downloads(self, job_id: str) -> None:
+        """Delete what every attempt so far has downloaded.
+
+        Raises OSError when a file cannot be deleted: the viewer could take it
+        for the next attempt's.
+        """
+        job_dir = self._upload_dir / job_id
+        for media in self._media_in(job_dir):
+            media.unlink(missing_ok=True)
+        for _, download_dir in self._download_dirs(job_dir):
+            shutil.rmtree(download_dir)
+
+    @staticmethod
+    def _download_dirs(job_dir: Path) -> list[tuple[int, Path]]:
+        """Return each attempt's number and download directory, latest first."""
+        # An uploaded file can have such a name too, but not a directory.
+        dirs = [d for d in job_dir.glob(f"{_DOWNLOAD_DIR_PREFIX}*") if d.is_dir()]
+        return sorted(((int(d.name.removeprefix(_DOWNLOAD_DIR_PREFIX)), d) for d in dirs), reverse=True)
+
+    @staticmethod
+    def _media_in(directory: Path) -> list[Path]:
+        # audio.* is what downloads were called before they kept the video.
+        # glob also matches directories; only a regular file is media.
+        return [m for pattern in ("video.*", "audio.*") for m in directory.glob(pattern) if m.is_file()]
 
     def prepare_upload_path(self, job_id: str, filename: str) -> Path:
         """Create the upload directory for *job_id* and return the destination path."""
@@ -113,17 +146,16 @@ class FileStore:
         return self._upload_dir / job_id / Path(filename).name
 
     def get_source_media_path(self, job_id: str) -> Path | None:
-        """Return the downloaded media file for a YouTube job, or None if not found.
+        """Return the media file a URL job downloaded, or None if not found.
 
-        Searches for video.* first, then falls back to audio.* for backward
-        compatibility with jobs downloaded before the video format change.
+        A job from before each attempt had its own directory keeps its media
+        directly in the upload directory.
         """
         job_dir = self._upload_dir / job_id
-        for pattern in ("video.*", "audio.*"):
-            # glob also matches directories; only a regular file is media.
-            matches = [m for m in job_dir.glob(pattern) if m.is_file()]
-            if matches:
-                return matches[0]
+        for directory in (*(d for _, d in self._download_dirs(job_dir)), job_dir):
+            media = self._media_in(directory)
+            if media:
+                return media[0]
         return None
 
     def get_any_media_path(self, job_id: str, filepath: str | None = None) -> Path | None:

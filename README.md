@@ -306,6 +306,11 @@ back to back overlap: job B can be downloading while job A is on the GPU.
 (Keeping `whisper:llm` here means the io worker also runs LLM correction; to
 isolate a slow LLM onto its own worker, see the AMD example below.)
 
+**Restarting workers.** Stopping or recreating a worker container, as an update
+does, gives its running stage five seconds. The job is then normally marked as
+failed and can be retried at once; if only the LLM correction was left, it
+completes without it.
+
 The optional, slow LLM correction has its own `whisper:llm` queue, so a
 dedicated `worker-llm` (the `llm-worker` profile) can run it without blocking
 the fast io/cpu finalisation path. Every worker drains `whisper:llm` by

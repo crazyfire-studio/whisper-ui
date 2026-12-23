@@ -14,6 +14,7 @@ from whisper_ui.core.constants import (
     WORKER_QUEUE_LLM,
 )
 from whisper_ui.core.models import Job, JobStatus
+from whisper_ui.storage.filestore import FileStore
 from whisper_ui.worker.context_store import PipelineContextStore
 from whisper_ui.worker.pipeline_dispatcher import (
     _current_generation,
@@ -105,6 +106,16 @@ def test_file_upload_dag_includes_preprocess_through_postprocess(tmp_path):
         "run_assign_speakers",
         "run_postprocess",
     }
+
+
+def test_a_retry_deletes_the_earlier_download(tmp_path):
+    filestore = FileStore(upload_dir=tmp_path / "up", output_dir=tmp_path / "out")
+    job = Job(id="job-retry", source_url="https://youtu.be/x", status=JobStatus.QUEUED)
+    (filestore.prepare_download_dir(job.id, 1) / "video.mp4").write_bytes(b"old")
+
+    enqueue_pipeline(job, redis=fakeredis.FakeRedis(), settings=_build_settings(ollama=""), filestore=filestore)
+
+    assert filestore.get_source_media_path(job.id) is None
 
 
 def test_url_upload_dag_prepends_download(tmp_path):
@@ -495,7 +506,6 @@ def test_url_upload_seeds_download_context(tmp_path):
 
     assert ctx["source_url"] == job.source_url
     assert ctx["input_path"] == ""
-    assert "download_dir" in ctx
 
 
 def test_finalize_success_marks_job_completed(monkeypatch, tmp_path):

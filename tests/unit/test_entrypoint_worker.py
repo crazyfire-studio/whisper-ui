@@ -1,7 +1,7 @@
 """Behavioural tests for ``docker/entrypoint-worker.sh`` argument assembly.
 
 The entrypoint builds the RQ worker invocation from environment variables
-(``DEVICE`` selects ``SimpleWorker``; ``WORKER_MAX_IDLE_TIME`` adds a validated
+(``DEVICE`` selects the worker class; ``WORKER_MAX_IDLE_TIME`` adds a validated
 ``--max-idle-time``). These tests run the real script with a stub ``python`` on
 ``PATH`` that prints the argv it was ``exec``'d with, so we assert on the exact
 flags the worker would receive without launching RQ or a container.
@@ -50,17 +50,17 @@ def _argv_line(result: subprocess.CompletedProcess[str]) -> str:
     raise AssertionError(f"entrypoint did not exec the stub python; stdout:\n{result.stdout}")
 
 
-def test_rocm_worker_gets_simpleworker_and_idle_flag(tmp_path: Path) -> None:
+def test_rocm_worker_gets_gpu_worker_and_idle_flag(tmp_path: Path) -> None:
     argv = _argv_line(_run_entrypoint(tmp_path, {"DEVICE": "rocm", "WORKER_MAX_IDLE_TIME": "300"}))
 
-    assert "--worker-class rq.SimpleWorker" in argv
+    assert "--worker-class whisper_ui.worker.rq_workers.GpuWorker" in argv
     assert "--max-idle-time 300" in argv
 
 
 def test_cuda_worker_without_idle_time_omits_idle_flag(tmp_path: Path) -> None:
     argv = _argv_line(_run_entrypoint(tmp_path, {"DEVICE": "cuda"}))
 
-    assert "--worker-class rq.SimpleWorker" in argv
+    assert "--worker-class whisper_ui.worker.rq_workers.GpuWorker" in argv
     assert "--max-idle-time" not in argv
 
 
@@ -85,14 +85,14 @@ def test_leading_zeros_are_normalized(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("device", ["cpu", "auto"])
-def test_idle_flag_is_device_agnostic_but_simpleworker_is_gpu_only(tmp_path: Path, device: str) -> None:
+def test_idle_flag_is_device_agnostic_but_gpu_worker_is_gpu_only(tmp_path: Path, device: str) -> None:
     # The idle-release mechanism is a generic rq flag (the entrypoint adds it
-    # whenever WORKER_MAX_IDLE_TIME is a positive integer); only the SimpleWorker
-    # class is gated to GPU devices. Compose only defaults the var on for GPU workers.
+    # whenever WORKER_MAX_IDLE_TIME is a positive integer); only GpuWorker
+    # is gated to GPU devices. Compose only defaults the var on for GPU workers.
     argv = _argv_line(_run_entrypoint(tmp_path, {"DEVICE": device, "WORKER_MAX_IDLE_TIME": "120"}))
 
     assert "--max-idle-time 120" in argv
-    assert "--worker-class rq.SimpleWorker" not in argv
+    assert "--worker-class whisper_ui.worker.rq_workers.ForkingWorker" in argv
 
 
 @pytest.mark.parametrize("bad", ["abc", "-5", "+5", "1e3", "0x10", "300 foo", "  ", "99999999999999999999"])
@@ -103,7 +103,7 @@ def test_invalid_idle_time_is_ignored_with_warning(tmp_path: Path, bad: str) -> 
     # Invalid values never reach rq (no crash-loop, no instant-exit), and the
     # worker still starts. The misconfiguration is surfaced on stderr.
     assert "--max-idle-time" not in argv
-    assert "--worker-class rq.SimpleWorker" in argv
+    assert "--worker-class whisper_ui.worker.rq_workers.GpuWorker" in argv
     assert "WORKER_MAX_IDLE_TIME" in result.stderr
 
 

@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import contextlib
 import os
+import signal
+import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -88,11 +90,12 @@ def test_stage_tasks_see_their_own_rq_job(real_redis):
 
 
 def _drain_like_production(conn) -> None:
-    """Run every queue the way compose does: the GPU queue on ``SimpleWorker``,
-    the io, cpu and llm queues on RQ's default forking ``Worker``."""
-    from rq import Queue, SimpleWorker, Worker
+    """Run every queue the way compose does: the GPU queue on ``GpuWorker``,
+    the io, cpu and llm queues on ``ForkingWorker``."""
+    from rq import Queue
 
     from whisper_ui.core.constants import WORKER_QUEUE_CPU, WORKER_QUEUE_GPU, WORKER_QUEUE_IO, WORKER_QUEUE_LLM
+    from whisper_ui.worker.rq_workers import ForkingWorker, GpuWorker
 
     queues = {
         name: Queue(name, connection=conn)
@@ -103,7 +106,7 @@ def _drain_like_production(conn) -> None:
         for name, queue in queues.items():
             if queue.count == 0:
                 continue
-            worker_class = SimpleWorker if name == WORKER_QUEUE_GPU else Worker
+            worker_class = GpuWorker if name == WORKER_QUEUE_GPU else ForkingWorker
             worker_class([queue], connection=conn).work(burst=True, with_scheduler=False)
             progressed = True
         if not progressed:
@@ -225,3 +228,121 @@ def test_gpu_failure_cancels_forked_stages(monkeypatch, real_redis, fake_setting
     assert not {stage for stage, status in statuses.items() if status in pending}, statuses
     assert real_redis.get("test:finalize_failure") == b"job-prod-fail"
     assert real_redis.get("test:finalize_success") is None
+
+
+def _kill_own_process(worker_pid: int) -> None:
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+def _stop_worker(worker_pid: int) -> None:
+    """What ``docker compose up`` does to a worker it replaces."""
+    os.kill(worker_pid, signal.SIGTERM)
+    time.sleep(30)
+
+
+@pytest.mark.parametrize(
+    ("stage_class", "interrupt"),
+    [
+        pytest.param("PreprocessStage", _kill_own_process, id="job process killed"),
+        pytest.param("PreprocessStage", _stop_worker, id="forking worker stopped"),
+        pytest.param("TranscribeStage", _stop_worker, id="gpu worker stopped"),
+    ],
+)
+def test_an_interrupted_stage_fails_its_job_at_once(
+    monkeypatch,
+    real_redis,
+    fake_settings,  # noqa: F811
+    tmp_path,
+    stage_class,
+    interrupt,
+):
+    """RQ runs no failure callback for these itself, and the job would stay in
+    progress until the stale check, hours later."""
+    from unittest.mock import MagicMock
+
+    from tests.helpers.dag_harness import fake_runtime_factory, install_runtime, stub_stages
+    from whisper_ui.core.models import JobStatus
+    from whisper_ui.ui.labels import JOBS_INTERRUPTED_ERROR
+
+    worker_pid = os.getpid()
+
+    class _InterruptedStage:
+        name = "interrupted"
+
+        def execute(self, context, on_progress=None):
+            interrupt(worker_pid)
+
+        def cleanup(self):
+            pass
+
+    # RQ ignores a second signal within a second of the first.
+    monkeypatch.setattr("whisper_ui.worker.rq_workers.STOP_GRACE_SECONDS", 1.2)
+    handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
+    with contextlib.ExitStack() as stack:
+        for sig, handler in handlers.items():
+            stack.callback(signal.signal, sig, handler)
+        stack.enter_context(stub_stages(monkeypatch, []))
+        monkeypatch.setattr(f"whisper_ui.worker.stage_tasks.{stage_class}", lambda *a, **kw: _InterruptedStage())
+        db = MagicMock()
+        job, filestore, sub_ids = _enqueue_upload_job(real_redis, fake_settings, tmp_path, "job-interrupted")
+        db.get_job.return_value = job
+        _, builder = stack.enter_context(fake_runtime_factory(real_redis, fake_settings, db, filestore))
+        install_runtime(monkeypatch, builder)
+        _drain_like_production(real_redis)
+
+    assert (job.status, job.error) == (JobStatus.FAILED, JOBS_INTERRUPTED_ERROR)
+    unfinished = {"queued", "deferred", "started", "ready_to_enqueue"}
+    assert not unfinished & {str(s.value) for s in _stage_statuses(real_redis, sub_ids).values()}
+
+
+@pytest.mark.parametrize("stage_class", ["PreprocessStage", "TranscribeStage"])
+def test_a_stopped_worker_finishes_recording_a_failure(
+    monkeypatch,
+    real_redis,
+    fake_settings,  # noqa: F811
+    tmp_path,
+    stage_class,
+):
+    """A callback that is cut short may not run again, or may find the attempt
+    already claimed, and the job would stay in progress."""
+    from unittest.mock import MagicMock
+
+    from tests.helpers.dag_harness import fake_runtime_factory, install_runtime, stub_stages
+    from whisper_ui.worker import pipeline_dispatcher
+
+    worker_pid = os.getpid()
+
+    class _FailingStage:
+        name = "failing"
+
+        def execute(self, context, on_progress=None):
+            os.kill(worker_pid, signal.SIGTERM)
+            raise RuntimeError("boom")
+
+        def cleanup(self):
+            pass
+
+    mark_failed = pipeline_dispatcher.mark_failed
+
+    def slow_mark_failed(*args):
+        time.sleep(3)
+        mark_failed(*args)
+
+    monkeypatch.setattr("whisper_ui.worker.rq_workers.STOP_GRACE_SECONDS", 1.2)
+    monkeypatch.setattr(pipeline_dispatcher, "mark_failed", slow_mark_failed)
+    handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
+    with contextlib.ExitStack() as stack:
+        for sig, handler in handlers.items():
+            stack.callback(signal.signal, sig, handler)
+        stack.enter_context(stub_stages(monkeypatch, []))
+        monkeypatch.setattr(f"whisper_ui.worker.stage_tasks.{stage_class}", lambda *a, **kw: _FailingStage())
+        db = MagicMock()
+        job, filestore, _ = _enqueue_upload_job(real_redis, fake_settings, tmp_path, "job-recording")
+        db.get_job.return_value = job
+        # The forking worker records it in a child process, so not in this ``job``.
+        db.update_job.side_effect = lambda job: real_redis.set("test:recorded", job.status.value)
+        _, builder = stack.enter_context(fake_runtime_factory(real_redis, fake_settings, db, filestore))
+        install_runtime(monkeypatch, builder)
+        _drain_like_production(real_redis)
+
+    assert real_redis.get("test:recorded") == b"failed"

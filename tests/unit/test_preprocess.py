@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -42,7 +43,7 @@ def test_ffmpeg_timeout_removes_partial_wav(mock_run, tmp_path):
     delete it, or a permanently-kept FAILED job leaks it."""
     src = tmp_path / "test.wav"
     src.write_bytes(b"RIFF" + b"\x00" * 100)
-    partial = tmp_path / "test.16k.wav"
+    partial = tmp_path / "test.0.16k.wav"
 
     def run_then_timeout(cmd, **kwargs):
         partial.write_bytes(b"half-written")
@@ -56,10 +57,33 @@ def test_ffmpeg_timeout_removes_partial_wav(mock_run, tmp_path):
 
 
 @patch("whisper_ui.pipeline.preprocess.subprocess.run")
+def test_a_failing_earlier_attempt_leaves_the_retrys_wav_alone(mock_run, tmp_path):
+    """An attempt can still be running after its job was failed and retried."""
+    src = tmp_path / "talk.mp3"
+    src.write_bytes(b"mp3")
+
+    def retry_finishes_then_first_attempt_fails(cmd, **kwargs):
+        mock_run.side_effect = lambda cmd, **kwargs: MagicMock(returncode=0, stderr=_touch(cmd[-1]))
+        retried.update(PreprocessStage(attempt=2).execute({"input_path": str(src)}))
+        return MagicMock(returncode=1, stderr="boom")
+
+    def _touch(path):
+        Path(path).write_bytes(b"RIFF")
+        return ""
+
+    retried: dict = {}
+    mock_run.side_effect = retry_finishes_then_first_attempt_fails
+    with pytest.raises(PreprocessError, match="FFmpeg failed"):
+        PreprocessStage(attempt=1).execute({"input_path": str(src)})
+
+    assert Path(retried["audio_path"]).read_bytes() == b"RIFF"
+
+
+@patch("whisper_ui.pipeline.preprocess.subprocess.run")
 def test_ffmpeg_failure_removes_partial_wav(mock_run, tmp_path):
     src = tmp_path / "test.wav"
     src.write_bytes(b"RIFF" + b"\x00" * 100)
-    partial = tmp_path / "test.16k.wav"
+    partial = tmp_path / "test.0.16k.wav"
 
     def run_then_fail(cmd, **kwargs):
         partial.write_bytes(b"half-written")

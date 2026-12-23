@@ -142,20 +142,6 @@ class DownloadStage:
             return path
         return None
 
-    @staticmethod
-    def _prepare_download_dir(context: dict[str, Any]) -> Path:
-        """Create the job's download directory, without an earlier attempt's media.
-
-        A retry reuses the directory. A leftover ``video.*`` could be taken for
-        the new download, or be served by the viewer in its place.
-        """
-        download_dir = Path(context["download_dir"])
-        download_dir.mkdir(parents=True, exist_ok=True)
-        for stale in download_dir.glob("video.*"):
-            if stale.is_file():
-                stale.unlink()
-        return download_dir
-
     def _download_google_drive(
         self,
         source_url: str,
@@ -167,7 +153,7 @@ class DownloadStage:
         except ImportError as err:
             raise DownloadError("gdown is not installed.") from err
 
-        download_dir = self._prepare_download_dir(context)
+        download_dir = Path(context["download_dir"])
 
         if on_progress:
             on_progress(0.0, DOWNLOAD_EXTRACTING_INFO)
@@ -273,7 +259,7 @@ class DownloadStage:
         except ImportError as err:
             raise DownloadError("yt-dlp is not installed.") from err
 
-        download_dir = self._prepare_download_dir(context)
+        download_dir = Path(context["download_dir"])
 
         if on_progress:
             on_progress(0.0, DOWNLOAD_EXTRACTING_INFO)
@@ -352,10 +338,10 @@ class DownloadStage:
             try:
                 info = self._extract_with_retries(yt_dlp, source_url, ydl_opts, allowed_extractors=allowed_extractors)
             except BaseException:
-                # An aborted download leaves "video.fNNN.mp4.part" behind. The
-                # stale sweep above only runs before the next attempt, so without
-                # this the bytes sit on disk until the job is deleted -- which is
-                # exactly the disk the byte cap exists to protect.
+                # An aborted download leaves "video.fNNN.mp4.part" behind. Only
+                # a retry would remove it, so without this the bytes sit on disk
+                # until the job is deleted -- which is exactly the disk the byte
+                # cap exists to protect.
                 for partial in download_dir.glob("video.*"):
                     if partial.is_file():
                         partial.unlink(missing_ok=True)

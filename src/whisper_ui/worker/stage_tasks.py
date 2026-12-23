@@ -30,7 +30,7 @@ from whisper_ui.pipeline.assign_speakers import AssignSpeakersStage
 from whisper_ui.pipeline.diarize import DiarizeStage
 from whisper_ui.pipeline.download import DownloadStage
 from whisper_ui.pipeline.postprocess import PostprocessStage
-from whisper_ui.pipeline.preprocess import PreprocessStage
+from whisper_ui.pipeline.preprocess import PreprocessStage, preprocessed_path
 from whisper_ui.pipeline.progress_bands import (
     StageWeights,
     build_stage_weights,
@@ -349,24 +349,28 @@ def _run_single_stage(
         return f"{stage_name}:{parent_job_id}"
 
 
+def _seed_context(job: Job, runtime: WorkerRuntime, updates: dict[str, Any]) -> None:
+    """Write ``updates`` before the stage runs, or end a stage of a superseded attempt.
+
+    Such a stage must not go on to touch the job's files: they belong to the
+    attempt that replaced it.
+    """
+    ctx_store = PipelineContextStore(runtime.redis, job.id)
+    generation = _current_generation()
+    if generation is None:
+        ctx_store.update(updates)
+    elif not ctx_store.update_if_generation_matches(updates, generation):
+        raise PipelineError(f"Attempt {generation} of job {job.id} has been superseded")
+
+
 def _seed_download_context(job: Job, runtime: WorkerRuntime, context: dict[str, Any]) -> None:
     """Ensure download-specific context keys exist when the pipeline starts
     from a URL source.
     """
     context.setdefault("source_url", job.source_url or "")
-    download_dir = str(runtime.filestore.prepare_upload_dir(job.id))
-    context["download_dir"] = download_dir
     context["input_path"] = context.get("input_path", "")
-    # Persist the seeded keys so DownloadStage running in this same task
-    # sees them after it reloads via its own context argument.
-    ctx_store = PipelineContextStore(runtime.redis, job.id)
-    ctx_store.update(
-        {
-            "source_url": context["source_url"],
-            "download_dir": context["download_dir"],
-            "input_path": context["input_path"],
-        }
-    )
+    _seed_context(job, runtime, {"source_url": context["source_url"], "input_path": context["input_path"]})
+    context["download_dir"] = str(runtime.filestore.prepare_download_dir(job.id, _current_generation() or 0))
 
 
 def run_download(parent_job_id: str) -> str:
@@ -389,12 +393,14 @@ def run_download(parent_job_id: str) -> str:
 
 
 def run_preprocess(parent_job_id: str) -> str:
-    def _seed_file_input(job: Job, runtime: WorkerRuntime, context: dict[str, Any]) -> None:
+    def _seed_paths(job: Job, runtime: WorkerRuntime, context: dict[str, Any]) -> None:
         # For direct-file uploads the input_path is on the Job record and
         # may not yet be in the Redis context (this is the first stage).
-        if not context.get("input_path") and job.filepath:
-            context["input_path"] = job.filepath
-            PipelineContextStore(runtime.redis, job.id).update({"input_path": job.filepath})
+        context["input_path"] = context.get("input_path") or job.filepath
+        # audio_path is known up front so that the failure callback can delete a
+        # WAV that ffmpeg was still writing when its process was killed.
+        audio_path = preprocessed_path(context["input_path"], _current_generation() or 0)
+        _seed_context(job, runtime, {"input_path": context["input_path"], "audio_path": str(audio_path)})
 
     def _resize_downstream_timeouts(job: Job, runtime: WorkerRuntime, context: dict[str, Any]) -> None:
         # The duration may have been unknown at enqueue time; size the
@@ -410,9 +416,9 @@ def run_preprocess(parent_job_id: str) -> str:
     return _run_single_stage(
         parent_job_id,
         stage_name="preprocess",
-        build_stage=lambda job, runtime: PreprocessStage(),
+        build_stage=lambda job, runtime: PreprocessStage(attempt=_current_generation() or 0),
         output_keys=("audio_path", "duration"),
-        pre_context_update=_seed_file_input,
+        pre_context_update=_seed_paths,
         post_persist=_resize_downstream_timeouts,
     )
 

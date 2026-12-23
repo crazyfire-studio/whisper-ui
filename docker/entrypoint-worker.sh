@@ -23,18 +23,18 @@ echo "Model cache directory: ${MODEL_DIR}"
 WORKER_QUEUES="${WORKER_QUEUES:-whisper:gpu whisper:io whisper:cpu whisper:llm default}"
 
 # A GPU context cannot be re-initialised in a forked subprocess, so GPU
-# workers must run jobs in the main process via SimpleWorker (no per-job
-# fork) instead of RQ's default forking Worker. This applies to both cuda
+# workers must run jobs in the main process (GpuWorker, an rq.SimpleWorker)
+# instead of forking one per job (ForkingWorker). This applies to both cuda
 # and rocm: ROCm's PyTorch is a HIP build that still uses the torch.cuda API,
 # so it hits the identical "Cannot re-initialize CUDA in forked subprocess"
-# error (align/diarize fail). CPU workers keep the default forking Worker.
+# error (align/diarize fail).
 # DEVICE is always set explicitly per worker in compose; "auto" is treated as
 # non-GPU here (no deployed worker uses it).
-WORKER_CLASS_ARG=""
+WORKER_CLASS="ForkingWorker"
 case "${DEVICE:-auto}" in
 cuda | rocm)
-	WORKER_CLASS_ARG="--worker-class rq.SimpleWorker"
-	echo "Using SimpleWorker (DEVICE=${DEVICE}) to avoid GPU fork-initialization errors"
+	WORKER_CLASS="GpuWorker"
+	echo "Using GpuWorker (DEVICE=${DEVICE}) to avoid GPU fork-initialization errors"
 	;;
 esac
 
@@ -89,6 +89,6 @@ worker_name="whisper-worker-$(hostname)-$(cat /proc/sys/kernel/random/uuid)"
 # shellcheck disable=SC2086
 exec python -m whisper_ui.worker worker \
 	--name "${worker_name}" \
-	${WORKER_CLASS_ARG} \
+	--worker-class "whisper_ui.worker.rq_workers.${WORKER_CLASS}" \
 	${WORKER_MAX_IDLE_ARG} \
 	${WORKER_QUEUES}

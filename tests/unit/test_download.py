@@ -174,24 +174,6 @@ class TestDownloadStageWithMock:
 
         assert result["input_path"] == str(reported)
 
-    def test_stale_artifacts_cleared_before_download(self, context, download_dir):
-        # A reaped attempt can leave partial files behind; they must not be
-        # picked up as input_path by the retry.
-        (download_dir / "video.mp4.part").write_bytes(b"stale partial")
-        (download_dir / "video.f614.mp4").write_bytes(b"stale fragment")
-
-        mock_ydl = self._make_mock_ydl(download_dir)
-        mock_module = MagicMock()
-        mock_module.YoutubeDL.return_value = mock_ydl
-
-        with patch.dict("sys.modules", {"yt_dlp": mock_module}):
-            stage = DownloadStage()
-            result = stage.execute(context)
-
-        assert result["input_path"] == str(download_dir / "video.mp4")
-        assert not (download_dir / "video.mp4.part").exists()
-        assert not (download_dir / "video.f614.mp4").exists()
-
     def test_glob_fallback_skips_part_files_and_sorts(self, context, download_dir):
         # Without requested_downloads, the fallback must never resolve to a
         # .part file regardless of filesystem ordering.
@@ -609,15 +591,17 @@ class TestGoogleDriveDownload:
     def test_retry_replaces_the_media_of_the_previous_attempt(self, context, download_dir):
         """The file behind a Drive link can be replaced by one of another type."""
         filestore = FileStore(upload_dir=download_dir.parent, output_dir=download_dir.parent / "outputs")
-        for name in ("recording.mp4", "recording.m4a", "recording.mp4"):
+        for attempt, name in enumerate(("recording.mp4", "recording.m4a", "recording.mp4"), start=1):
+            filestore.delete_downloads(download_dir.name)
+            context["download_dir"] = str(filestore.prepare_download_dir(download_dir.name, attempt))
             mock_gdown = MagicMock()
             mock_gdown.download = lambda url, output, name=name, **kwargs: _write(Path(output) / name)
             with patch.dict("sys.modules", {"gdown": mock_gdown}):
                 result = DownloadStage().execute(dict(context))
 
-            media_path = download_dir / f"video{Path(name).suffix}"
+            media_path = Path(context["download_dir"]) / f"video{Path(name).suffix}"
             assert result["input_path"] == str(media_path)
-            assert list(download_dir.glob("video.*")) == [media_path]
+            assert list(download_dir.rglob("video.*")) == [media_path]
             assert filestore.get_source_media_path(download_dir.name) == media_path
 
     def test_gdrive_progress_callback(self, context, download_dir):
