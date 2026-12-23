@@ -665,14 +665,11 @@ class TestJobsRoutes:
         assert resp.status_code == 200
         assert "任務列表" in resp.text
 
-    def test_jobs_page_has_idempotent_store_and_reapplying_search(self, client):
+    def test_jobs_page_has_idempotent_store(self, client):
         # The shared interactions partial must register the bulk store even
-        # after Alpine has started, and the search must re-apply after list swaps. These
-        # fixes live in the shared partial, so /jobs benefits too.
+        # after Alpine has started.
         resp = client.get("/jobs")
         assert "if (window.Alpine) registerJobSelectionStore()" in resp.text
-        assert "filterJobs(query)" in resp.text
-        assert "htmx:after-swap" in resp.text
 
     def test_jobs_bulk_confirm_uses_v2_modal_not_native_confirm(self, client):
         # Bulk retry/delete should open the shared confirm modal, matching the
@@ -1368,16 +1365,42 @@ class TestJobsRoutes:
         assert "失敗" in resp.text
         assert "JOBS_SEARCH_PLACEHOLDER" not in resp.text  # label is rendered, not the constant name
 
-    def test_jobs_list_fragment_includes_data_job_search_with_url(self, client, db):
-        """URL jobs must be findable via the search box — the new
-        data-job-search attribute combines filename + source URL."""
+    @pytest.mark.parametrize(
+        ("query", "found"),
+        [
+            ("weekly_sync", "Weekly_Sync.mp3"),
+            ("watch?v=abc123", "a talk"),
+            ("the playlist", "a talk"),
+            ("ÉCOLE", "école.mp3"),
+            ("100%", None),
+        ],
+    )
+    def test_the_search_covers_every_page(self, client, db, query, found):
+        db.insert_job(Job(filename="Weekly_Sync.mp3", status=JobStatus.COMPLETED))
+        db.insert_job(Job(filename="école.mp3", status=JobStatus.COMPLETED))
         url = "https://www.youtube.com/watch?v=abc123"
-        failed = _create_failed_job(db, source_url=url)
+        db.insert_job(Job(filename="a talk", status=JobStatus.COMPLETED, source_url=url, batch_title="The Playlist"))
+        for _ in range(DEFAULT_JOBS_PER_PAGE):
+            db.insert_job(Job(filename="weekly-sync.mp3", status=JobStatus.COMPLETED))
+        other_user = Job(filename="weekly_sync the playlist 100%", status=JobStatus.COMPLETED, owner_id=999)
+        db.insert_job(other_user)
 
-        resp = client.get("/jobs/list")
+        html = client.get("/jobs/list", params={"q": f" {query} "}).text
 
-        assert resp.status_code == 200
-        assert f'data-job-search="{failed.filename} {url}"' in resp.text
+        for name in ("Weekly_Sync.mp3", "école.mp3", "a talk"):
+            assert (f'data-job-name="{name}"' in html) is (name == found)
+        assert "weekly-sync.mp3" not in html
+        assert other_user.id not in html
+        assert (ui_labels.JOBS_EMPTY_FILTERED in html) is (found is None)
+
+    def test_the_search_keeps_the_status_filter(self, client, db):
+        for name, status in (("a1.mp3", JobStatus.COMPLETED), ("a2.mp3", JobStatus.FAILED)):
+            db.insert_job(Job(filename=name, status=status))
+
+        html = client.get("/jobs/list", params={"q": "a", "status": "failed"}).text
+
+        assert "a2.mp3" in html
+        assert "a1.mp3" not in html
 
     def test_jobs_card_renders_bulk_select_checkbox_for_completed_jobs(self, client, db, filestore):
         """Bulk-eligible rows (completed / failed) carry the selection

@@ -269,14 +269,4 @@ function batchDownloadDialog() {
     }
   }
 }
-
-// Client-side job search. Scoped to the list wrapper and re-applied after
-// every htmx swap (3s poll / filter change), since a morph drops the inline
-// display styles a one-shot @input filter would have set.
-function filterJobs(query) {
-  const q = (query || '').toLowerCase();
-  document.querySelectorAll('#job-list-wrapper [data-job-search]').forEach(el => {
-    el.style.display = !q || el.dataset.jobSearch.toLowerCase().includes(q) ? '' : 'none';
-  });
-}
 </script>

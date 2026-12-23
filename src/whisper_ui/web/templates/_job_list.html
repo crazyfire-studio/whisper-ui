@@ -10,6 +10,7 @@
    nesting a fresh wrapper inside the old one on every poll. #}
 <div id="job-list-wrapper" data-quiet-poll
      hx-get="{{ list_url|default('/jobs/list', true) }}?status={{ status|default('', true) }}&page={{ page }}"
+     hx-include="#job-search"
      {% if has_active %}hx-trigger="every 3s, refreshJobList from:body"{% else %}hx-trigger="refreshJobList from:body"{% endif %}
      hx-swap="morph:{morphStyle:'outerHTML',ignoreActiveValue:true,callbacks:window.__whisperUiMorphCallbacks}">
 
@@ -18,8 +19,8 @@
     <svg class="w-12 h-12 mx-auto mb-3 opacity-30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
     </svg>
-    <p class="mb-3">{% if status %}{{ labels.JOBS_EMPTY_FILTERED }}{% else %}{{ labels.JOBS_EMPTY }}{% endif %}</p>
-    {% if not status %}
+    <p class="mb-3">{% if status or search %}{{ labels.JOBS_EMPTY_FILTERED }}{% else %}{{ labels.JOBS_EMPTY }}{% endif %}</p>
+    {% if not status and not search %}
     <a href="/upload" class="btn btn-outline btn-sm">{{ labels.PAGE_UPLOAD }}</a>
     {% endif %}
   </div>
@@ -33,11 +34,9 @@
   {# Batch group #}
   {% set bi = batch_info[group_key] %}
   {% set batch_title = group_jobs[0].batch_title if group_jobs else none %}
-  {%- set _batch_search = (group_jobs|map(attribute='filename')|join(' ')) + ' ' + (group_jobs|map(attribute='source_url')|select|join(' ')) + ' ' + (batch_title or '') -%}
   <div id="job-group-{{ group_key }}"
        class="collapse collapse-arrow bg-base-200 border border-line"
        data-job-name="{{ group_jobs[0].filename if group_jobs else '' }}"
-       data-job-search="{{ _batch_search }}"
        x-data="{ groupKey: '{{ group_key }}' }">
     {# Expand state lives in the batchCollapse store (see base.html), not in
        the DOM: the checkbox is the DaisyUI open control (:has(:checked)) but
@@ -91,8 +90,7 @@
       {% for job in group_jobs %}
       <div id="job-{{ job.id }}"
            class="border-l-3 pl-3 py-2 mb-2 border-status-{{ job.status.value }}"
-           data-job-name="{{ job.filename }}"
-           data-job-search="{{ job.filename }}{% if job.source_url %} {{ job.source_url }}{% endif %}">
+           data-job-name="{{ job.filename }}">
         {% include "_job_card.html" %}
       </div>
       {% endfor %}
@@ -104,8 +102,7 @@
   {% set job = group_jobs[0] %}
   <div id="job-{{ job.id }}"
        class="card bg-base-200 border border-line border-l-3 border-status-{{ job.status.value }}"
-       data-job-name="{{ job.filename }}"
-       data-job-search="{{ job.filename }}{% if job.source_url %} {{ job.source_url }}{% endif %}">
+       data-job-name="{{ job.filename }}">
     <div class="card-body p-4">
       {% include "_job_card.html" %}
     </div>

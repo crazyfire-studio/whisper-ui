@@ -352,13 +352,16 @@ def test_admin_jobs_registers_bulk_store_idempotently(app, test_admin):
     assert "if (window.Alpine) registerJobSelectionStore()" in resp.text
 
 
-def test_admin_jobs_search_reapplies_after_swap(app, test_admin):
+def test_admin_jobs_search_covers_every_owner(app, db, test_admin, test_user):
+    db.insert_job(Job(filename="wanted.mp3", status=JobStatus.COMPLETED, language="zh", owner_id=test_user.id))
+    db.insert_job(Job(filename="other.mp3", status=JobStatus.COMPLETED, language="zh", owner_id=test_admin.id))
     client = authed_test_client(app, test_admin)
 
-    resp = client.get("/admin/jobs")
+    html = client.get("/admin/jobs/list?q=wanted").text
 
-    assert "filterJobs(query)" in resp.text
-    assert "htmx:after-swap" in resp.text  # re-filter after poll/filter swaps
+    assert "wanted.mp3" in html
+    assert "other.mp3" not in html
+    assert 'hx-get="/admin/jobs/list"' in client.get("/admin/jobs").text  # the search box stays in admin scope
 
 
 def test_admin_users_reset_modal_clears_input(app, test_admin):

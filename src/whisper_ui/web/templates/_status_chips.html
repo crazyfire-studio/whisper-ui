@@ -10,10 +10,13 @@
    x-data attribute early (the v2.3.1 breakage). status is validated to an
    empty string or a JobStatus value, so it is always quote-free. #}
 <div class="flex flex-wrap gap-2 mb-3" x-data="{ activeFilter: '{{ status }}' }">
+  {# Read by the search box. hx-sync on it makes a chip and the search replace
+     each other's request, so the list always shows the latest of both. #}
+  <input type="hidden" id="job-status" name="status" value="{{ status }}" :value="activeFilter">
   {% for value, label in [('', labels.JOBS_FILTER_ALL)] + labels.STATUS_LABELS.items()|list %}
   <button class="btn btn-sm gap-1.5"
           :class="activeFilter === '{{ value }}' ? 'btn-primary' : 'btn-ghost border border-line'"
-          hx-get="{{ list_url|default('/jobs/list', true) }}?status={{ value }}" hx-target="#job-list-wrapper" hx-swap="outerHTML"
+          hx-get="{{ list_url|default('/jobs/list', true) }}?status={{ value }}" hx-include="#job-search" hx-sync="#job-status:replace" hx-target="#job-list-wrapper" hx-swap="outerHTML"
           @click="activeFilter = '{{ value }}'">
     <span>{{ label }}</span>
     {{ count_badge(value, status_counts) }}
