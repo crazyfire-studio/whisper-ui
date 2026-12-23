@@ -8,6 +8,8 @@ Failure semantics:
 - *Logic failures* (network errors, bad JSON, idx mismatch, etc.) fall back
   to the original text for that chunk. A successful transcription is never
   turned into a failed job by this stage.
+- *Consecutive HTTP timeouts* stop the stage after three chunks and leave
+  the remaining text as-is. Corrections already applied are kept.
 - *RQ death-penalty timeouts* (``rq.timeouts.BaseTimeoutException``) must
   propagate unchanged — they indicate the whole job has exhausted its
   budget, so silently swallowing them would misreport a timed-out job as
@@ -51,6 +53,9 @@ _SYSTEM_PROMPT = (
     '輸出必須為合法 JSON，格式 {"segments":[{"idx":<int>,"text":"<str>"}, ...]}，\n'
     "idx 必須與輸入 EDIT 區一一對應，數量必須相同，不得輸出任何多餘文字。"
 )
+
+
+_MAX_CONSECUTIVE_TIMEOUTS = 3
 
 
 # A correction may fix typos, homophones and punctuation. One that changes more
@@ -208,7 +213,8 @@ class LLMCorrectionStage:
         total = len(chunks)
 
         client = self._get_client()
-        failed_chunks: list[int] = []
+        uncorrected_chunks = 0
+        consecutive_timeouts = 0
         for i, chunk in enumerate(chunks):
             try:
                 corrections = self._correct_chunk(client, chunk)
@@ -219,7 +225,8 @@ class LLMCorrectionStage:
                 # masking it as a successful-with-llm-skipped run.
                 raise
             except Exception as exc:
-                failed_chunks.append(i)
+                uncorrected_chunks += 1
+                consecutive_timeouts = consecutive_timeouts + 1 if isinstance(exc, httpx.TimeoutException) else 0
                 logger.warning(
                     "llm_correction chunk failed, preserving original text",
                     extra={
@@ -228,15 +235,24 @@ class LLMCorrectionStage:
                         "error_class": type(exc).__name__,
                     },
                 )
+            else:
+                consecutive_timeouts = 0
+            done = i + 1
             if on_progress:
-                done = i + 1
                 on_progress(done / total, LLM_CORRECTION_RUNNING.format(done=done, total=total))
+            if consecutive_timeouts >= _MAX_CONSECUTIVE_TIMEOUTS and done < total:
+                uncorrected_chunks += total - done
+                logger.warning(
+                    "llm_correction stopped after consecutive timeouts, preserving remaining text",
+                    extra={"timeouts": consecutive_timeouts, "chunks_skipped": total - done},
+                )
+                break
 
         if on_progress:
-            if failed_chunks and len(failed_chunks) == total:
+            if uncorrected_chunks == total:
                 on_progress(1.0, LLM_CORRECTION_SKIPPED)
-            elif failed_chunks:
-                on_progress(1.0, f"{LLM_CORRECTION_DEGRADED}{len(failed_chunks)}/{total}")
+            elif uncorrected_chunks:
+                on_progress(1.0, f"{LLM_CORRECTION_DEGRADED}{uncorrected_chunks}/{total}")
             else:
                 on_progress(1.0, LLM_CORRECTION_DONE)
         return context
