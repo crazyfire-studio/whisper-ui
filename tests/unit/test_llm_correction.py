@@ -341,6 +341,58 @@ def test_fallback_on_network_timeout():
     assert progress[-1] == (1.0, LLM_CORRECTION_SKIPPED)
 
 
+def test_stops_after_three_consecutive_timeouts():
+    stage, client = _make_stage(chunk_size=1, chunk_context=0)
+    transcript = _make_transcript(["甲", "乙", "丙", "丁", "戊"])
+    original = transcript.to_dict()
+    client.responses = [httpx.ReadTimeout("read timeout") for _ in transcript.segments]
+    progress, on_progress = _capture_progress()
+
+    stage.execute({"transcript_result": transcript}, on_progress)
+
+    assert len(client.calls) == 3
+    assert transcript.to_dict() == original
+    assert progress[-1] == (1.0, LLM_CORRECTION_SKIPPED)
+
+
+def test_stops_after_timeouts_but_keeps_earlier_correction():
+    stage, client = _make_stage(chunk_size=1, chunk_context=0)
+    transcript = _make_transcript(["甲", "乙", "丙", "丁", "戊"])
+    client.responses = [
+        _valid_response_for([0], ["甲校"]),
+        httpx.ReadTimeout("read timeout"),
+        httpx.ReadTimeout("read timeout"),
+        httpx.ReadTimeout("read timeout"),
+        _valid_response_for([4], ["戊校"]),
+    ]
+    progress, on_progress = _capture_progress()
+
+    stage.execute({"transcript_result": transcript}, on_progress)
+
+    assert len(client.calls) == 4
+    assert [s.text for s in transcript.segments] == ["甲校", "乙", "丙", "丁", "戊"]
+    assert progress[-1] == (1.0, f"{LLM_CORRECTION_DEGRADED}4/5")
+
+
+@pytest.mark.parametrize("interruption", ["success", "malformed_response"])
+def test_non_timeout_breaks_the_timeout_streak(interruption):
+    stage, client = _make_stage(chunk_size=1, chunk_context=0)
+    transcript = _make_transcript(["甲", "乙", "丙", "丁", "戊", "己"])
+    client.responses = [
+        httpx.ReadTimeout("read timeout"),
+        httpx.ReadTimeout("read timeout"),
+        _valid_response_for([2], ["丙校"]) if interruption == "success" else "not json",
+        httpx.ReadTimeout("read timeout"),
+        httpx.ReadTimeout("read timeout"),
+        _valid_response_for([5], ["己校"]),
+    ]
+
+    stage.execute({"transcript_result": transcript})
+
+    assert len(client.calls) == 6
+    assert transcript.segments[-1].text == "己校"
+
+
 def test_partial_5xx_keeps_succeeded_chunks_and_reports_degraded():
     """When some chunks 500 and others succeed, succeeded chunks stay
     corrected and the final progress message reflects degraded mode.

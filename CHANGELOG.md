@@ -7,6 +7,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- Optional transcript correction stops after three consecutive Ollama request
+  timeouts, keeping any corrections already made and the original text for
+  the remaining chunks.
+
 ## [3.3.1] - 2026-12-23
 
 Fixes for jobs that hang when a worker is stopped or killed, and for everyday
