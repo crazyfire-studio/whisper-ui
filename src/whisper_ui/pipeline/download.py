@@ -26,6 +26,7 @@ from whisper_ui.core.messages import (
     DOWNLOAD_GDRIVE_UNAVAILABLE,
     DOWNLOAD_IN_PROGRESS,
     DOWNLOAD_LIVE_STREAM,
+    DOWNLOAD_SEVERAL_VIDEOS,
     DOWNLOAD_SOURCE_TRANSIENT,
     DOWNLOAD_TOO_LARGE,
     DOWNLOAD_TOO_LONG,
@@ -491,6 +492,14 @@ class DownloadStage:
             info = ydl.extract_info(source_url, download=False)
             if info is None:
                 raise DownloadError("Failed to extract video information.")
+
+            # A post with several videos comes back as a playlist. It has no
+            # duration to check, and only its first video would be transcribed.
+            if videos := info.get("entries"):
+                raise DownloadError(
+                    f"The post has {len(videos)} videos; the URL must name one.",
+                    user_message=DOWNLOAD_SEVERAL_VIDEOS.format(count=len(videos)),
+                )
 
             # Live/upcoming streams report duration=None, which would slip
             # past the cap below as 0 and download until the job timeout

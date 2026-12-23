@@ -943,6 +943,18 @@ class TestTwitterDownload:
         ydl_opts = mock_module.YoutubeDL.call_args.args[0]
         assert "cookiefile" not in ydl_opts
 
+    def test_a_post_with_several_videos_asks_which_one(self, context, download_dir):
+        ydl = MagicMock()
+        ydl.__enter__.return_value.extract_info.return_value = {"_type": "playlist", "entries": [{}, {}]}
+        mock_module = MagicMock()
+        mock_module.YoutubeDL.return_value = ydl
+
+        with patch.dict("sys.modules", {"yt_dlp": mock_module}), pytest.raises(DownloadError) as error:
+            DownloadStage().execute(context)
+
+        assert "2 支影片" in error.value.user_message
+        ydl.__enter__.return_value.extract_info.assert_called_once_with(context["source_url"], download=False)
+
     def test_restricted_post_raises_actionable_error(self, context, download_dir):
         mock_ydl_instance = MagicMock()
         mock_ydl_instance.extract_info.side_effect = Exception(

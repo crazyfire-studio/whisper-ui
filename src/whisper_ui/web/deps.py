@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import Annotated
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Annotated
 from urllib.parse import quote
 
 from fastapi import Depends, Request
@@ -14,6 +14,9 @@ from whisper_ui.core.constants import MAX_BATCH_SIZE, TIMESTAMP_DISPLAY_LENGTH, 
 from whisper_ui.storage.database import JobDatabase
 from whisper_ui.storage.filestore import FileStore
 from whisper_ui.web.flash import consume_flash
+
+if TYPE_CHECKING:
+    from whisper_ui.core.models import Job
 
 _WEB_DIR = Path(__file__).parent
 
@@ -50,6 +53,16 @@ def make_content_disposition(filename: str, disposition: str = "attachment") -> 
     ascii_fallback = "".join(c if c.isascii() and c.isprintable() and c not in '"\\' else "_" for c in filename)
     encoded = quote(filename, safe="")
     return f"{disposition}; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded}"
+
+
+def download_filename(job: Job, extension: str) -> str:
+    """Name a job's export or media file after what the user knows the job by.
+
+    Only an uploaded file's name ends in an extension to replace. A video title
+    can contain dots and slashes of its own ("AI/ML 5.5 demo").
+    """
+    name = job.filename.replace("/", "_") if job.source_url else PurePosixPath(job.filename).stem
+    return f"{name}{extension}"
 
 
 def _format_relative_time(iso_str: str) -> str:

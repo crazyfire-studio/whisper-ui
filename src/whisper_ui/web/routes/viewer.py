@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
@@ -19,6 +18,7 @@ from whisper_ui.web.deps import (
     FileStoreDep,
     RedisDep,
     SettingsDep,
+    download_filename,
     make_content_disposition,
     templates,
 )
@@ -187,7 +187,7 @@ async def export_download(job_id: str, format_name: str, db: DbDep, filestore: F
     # or a very long transcript is CPU-bound (python-docx builds the whole XML
     # tree) and would otherwise block the single event loop for seconds.
     data = await asyncio.to_thread(exporter.export, result)
-    filename = f"{Path(job.filename).stem}{exporter.file_extension}"
+    filename = download_filename(job, exporter.file_extension)
 
     return Response(
         content=data,
@@ -209,7 +209,7 @@ async def media_download(job_id: str, db: DbDep, filestore: FileStoreDep, user: 
 
     ext = media_path.suffix.lower()
     mime = _MEDIA_MIME_TYPES.get(ext, "application/octet-stream")
-    filename = f"{Path(job.filename).stem}{ext}"
+    filename = download_filename(job, ext)
 
     return FileResponse(
         path=media_path,

@@ -62,7 +62,7 @@ _JOB_COLUMNS = [
 _JOB_FIELD_NAMES = {f.name for f in dataclasses.fields(Job)}
 
 
-def _job_filter(*, status: str | None, owner_id: int | None) -> tuple[list[str], list[object]]:
+def _job_filter(*, status: str | None, owner_id: int | None, search: str = "") -> tuple[list[str], list[object]]:
     """Build WHERE-clause fragments + positional params for jobs queries.
 
     Returned ``clauses`` are joined by the caller with ``" AND "`` so the
@@ -76,6 +76,11 @@ def _job_filter(*, status: str | None, owner_id: int | None) -> tuple[list[str],
     if owner_id is not None:
         clauses.append("owner_id = ?")
         params.append(owner_id)
+    if search:
+        # instr rather than LIKE: a file name often holds "_", a LIKE wildcard.
+        columns = ("filename", "source_url", "batch_title")
+        clauses.append("(" + " OR ".join(f"instr(casefold({column}), ?)" for column in columns) + ")")
+        params.extend([search.casefold()] * len(columns))
     return clauses, params
 
 
@@ -119,6 +124,8 @@ class JobDatabase:
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(db_path), check_same_thread=False, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
+        # For the search: SQLite's own lower() handles only ASCII.
+        self._conn.create_function("casefold", 1, lambda text: text and text.casefold(), deterministic=True)
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS}")
         init_db(self._conn)
@@ -177,15 +184,18 @@ class JobDatabase:
         limit: int,
         offset: int = 0,
         owner_id: int | None = None,
+        search: str = "",
         oldest_first: bool = False,
     ) -> list[Job]:
-        """List jobs filtered by status and/or owner, newest first unless ``oldest_first``.
+        """List jobs filtered by status, owner and/or search, newest first unless ``oldest_first``.
+
+        ``search`` matches part of the file name, source URL or playlist title.
 
         ``owner_id=None`` disables the owner filter (admin views and system
         callers); ``WHERE owner_id = ?`` never matches NULL rows, so legacy
         pre-auth jobs are invisible to users.
         """
-        clauses, params = _job_filter(status=status, owner_id=owner_id)
+        clauses, params = _job_filter(status=status, owner_id=owner_id, search=search)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         order = "ASC" if oldest_first else "DESC"
         rows = self._conn.execute(
@@ -193,6 +203,12 @@ class JobDatabase:
             (*params, limit, offset),
         ).fetchall()
         return [_row_to_job(r) for r in rows]
+
+    def count_matching_jobs(self, search: str, *, status: str | None = None, owner_id: int | None = None) -> int:
+        """Count what :meth:`list_jobs_filtered` finds for ``search`` over all pages."""
+        clauses, params = _job_filter(status=status, owner_id=owner_id, search=search)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        return self._conn.execute(f"SELECT COUNT(*) FROM jobs{where}", params).fetchone()[0]
 
     def list_recently_finished(self, *, status: str, limit: int, owner_id: int | None = None) -> list[Job]:
         """List jobs in a finished ``status``, the latest to finish first.

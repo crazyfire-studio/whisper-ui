@@ -15,7 +15,7 @@
     <div class="flex items-center gap-2">
       <code class="bg-base-100 px-3 py-2 rounded text-sm break-all flex-1 select-all font-mono">{{ new_key }}</code>
       <button type="button" class="btn btn-sm btn-ghost shrink-0"
-              @click="navigator.clipboard.writeText('{{ new_key }}'); copied = true; setTimeout(() => copied = false, 2000)">
+              @click="window.whisperCopy('{{ new_key }}').then(() => { copied = true; setTimeout(() => copied = false, 2000) })">
         <template x-if="!copied">{{ icon_copy("w-4 h-4") }}</template>
         <template x-if="copied">{{ icon_check("w-4 h-4 text-success") }}</template>
         <span x-text="copied ? '{{ labels.API_KEYS_COPIED }}' : '{{ labels.API_KEYS_COPY }}'"></span>

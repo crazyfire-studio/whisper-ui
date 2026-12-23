@@ -1,12 +1,13 @@
-{# Job-list search box. Filters [data-job-search] rows within #job-list-wrapper
-   by filename / source URL, and re-applies on every htmx swap (poll, filter,
-   bulk refresh) so the filter survives list re-renders. Depends on
-   filterJobs() from _job_interactions.html. #}
+{# Job-list search box. The server searches every page of the list. All
+   requests that render the list send the box along (hx-include), so a poll or
+   a status filter keeps the search. #}
 {% from "_icons.html" import icon_search %}
-<div class="relative max-w-sm" x-data="{ query: '' }"
-     @htmx:after-swap.window="filterJobs(query)">
+<div class="relative max-w-sm">
   <span class="absolute left-3 top-1/2 -translate-y-1/2 text-muted">{{ icon_search("w-4 h-4") }}</span>
-  <input type="search" x-model="query" @input="filterJobs(query)"
+  <input type="search" id="job-search" name="q" autocomplete="off"
+         hx-get="{{ list_url|default('/jobs/list', true) }}" hx-trigger="input changed delay:300ms"
+         hx-include="#job-status" hx-target="#job-list-wrapper" hx-swap="outerHTML"
+         hx-sync="#job-status:replace"
          placeholder="{{ labels.JOBS_SEARCH_PLACEHOLDER }}"
          class="input input-sm w-full pl-9">
 </div>

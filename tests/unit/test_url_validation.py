@@ -282,8 +282,12 @@ class TestValidTwitterURLs:
         result = validate_twitter_url("https://x.com/SpaceX/status/2057292990532481513")
         assert result == "https://x.com/i/status/2057292990532481513"
 
-    def test_extracts_id_from_video_subpath(self):
-        assert validate_twitter_url("https://x.com/A24/status/1879891361333190778/video/1") == (
+    @pytest.mark.parametrize("suffix", ["/video/2", "/video/2/", "/video/2?s=20"])
+    def test_keeps_which_video_of_the_post(self, suffix):
+        assert validate_twitter_url(f"https://x.com/A24/status/20{suffix}") == "https://x.com/i/status/20/video/2"
+
+    def test_drops_a_photo_subpath(self):
+        assert validate_twitter_url("https://x.com/A24/status/1879891361333190778/photo/1") == (
             "https://x.com/i/status/1879891361333190778"
         )
 
