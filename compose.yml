@@ -237,6 +237,7 @@ services:
               device_ids: ["${WORKER_GPU_DEVICE_ID:-0}"]
               capabilities: [gpu]
     restart: unless-stopped
+    stop_grace_period: 30s
     logging: *default-logging
   worker-cpu:
     profiles: [cpu]
@@ -263,6 +264,7 @@ services:
     depends_on:
       !!merge <<: *app-depends
     restart: unless-stopped
+    stop_grace_period: 30s
     logging: *default-logging
   # AMD / ROCm worker. Transcription runs on whisper.cpp (HIP); alignment and
   # diarization run on PyTorch-ROCm. Enable with:
@@ -308,6 +310,7 @@ services:
     depends_on:
       !!merge <<: *app-depends
     restart: unless-stopped
+    stop_grace_period: 30s
     logging: *default-logging
   # Optional IO-dedicated worker for multi-worker topologies. Use it when
   # you want the GPU worker(s) to stay focused on whisper:gpu while a
@@ -341,6 +344,7 @@ services:
     depends_on:
       !!merge <<: *app-depends
     restart: unless-stopped
+    stop_grace_period: 30s
     logging: *default-logging
   # Dedicated LLM-correction worker (whisper:llm queue only). Enable with
   # `--profile llm-worker` on hosts where the LLM is slow (a big Ollama model)
@@ -366,6 +370,7 @@ services:
     depends_on:
       !!merge <<: *app-depends
     restart: unless-stopped
+    stop_grace_period: 30s
     logging: *default-logging
   # Optional bundled Ollama server for LLM text correction. Enable with:
   #   docker compose --profile gpu --profile llm up -d

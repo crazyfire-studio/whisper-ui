@@ -15,6 +15,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from rq.command import send_stop_job_command
+from rq.exceptions import AbandonedJobError
 from rq.timeouts import BaseTimeoutException
 
 from whisper_ui.core.constants import ERROR_DISPLAY_LENGTH, ERROR_MAX_LENGTH, RQ_FAILURE_TTL_SECONDS
@@ -108,6 +109,9 @@ def format_failure_message(exc_type, exc_value) -> str:
     if exc_type is not None and isinstance(exc_type, type) and issubclass(exc_type, BaseTimeoutException):
         seconds = extract_rq_timeout_seconds(exc_value) if exc_value is not None else "?"
         return JOBS_TIMEOUT_ERROR.format(seconds=seconds)
+    if exc_type in (AbandonedJobError, SystemExit):
+        # The process was killed, or the worker was told to stop (rq_workers.py).
+        return ui_labels.JOBS_INTERRUPTED_ERROR
     if isinstance(exc_value, PipelineError) and exc_value.user_message:
         return exc_value.user_message
     if exc_type is not None and isinstance(exc_type, type):
