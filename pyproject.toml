@@ -81,7 +81,7 @@ dev = [
   # RQ's Worker._set_ip_address reads without catching KeyError (breaking the
   # SimpleWorker burst tests), and 2.35.1 fails to construct a client with
   # redis-py 8.2. 2.41.0 reports 'addr' again and works with both.
-  "fakeredis[lua]>=2.41.0,<3",
+  "fakeredis[lua]>=2.42.0,<3",
   # Visual/contrast regression tests (tests/visual, `pytest -m visual`).
   # Renders the compiled stylesheet in a headless Chromium and reads computed
   # colors to guard theme contrast (issue #61). Browser binary is installed
