@@ -1117,7 +1117,7 @@ http = [
 
 [[package]]
 name = "gdown"
-version = "6.5.2"
+version = "7.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "beautifulsoup4" },
@@ -1126,9 +1126,9 @@ dependencies = [
     { name = "tqdm" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/59/f4/230085dfb665cb944c73848de4bddc5dbc99c1573e18fb897863adedacaa/gdown-6.5.2.tar.gz", hash = "sha256:d372ee7e19fb521eccdc3fa9c77b38ce0591d86b83edb7b151835417afeb162f", size = 359679, upload-time = "2026-11-18T12:39:44.762Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cd/0e/c79690fe50dcd123d30e135ad1c7239706d7b90eebeb3c32bf3bac15bf57/gdown-7.0.1.tar.gz", hash = "sha256:c47e37cb7dbeec4f98af17591eded9526b3b725941f726bf90df69d481e15125", size = 367953, upload-time = "2026-12-22T02:59:54.919Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/42/34/a433d8029a0a48b940446fe16fba93c1119886063baaa95c231e18d611f1/gdown-6.5.2-py3-none-any.whl", hash = "sha256:b93aaedf901e8f1b776db9dcda5fe3e9945e0966fdc9cc321789b5ac3ff93822", size = 51266, upload-time = "2026-11-18T12:39:43.266Z" },
+    { url = "https://files.pythonhosted.org/packages/3c/37/7a63a5b32b08ef8618398c469bd513f44e69bc37f76e99a2561368668e8a/gdown-7.0.1-py3-none-any.whl", hash = "sha256:4810e3a622595d8a3885e599a6f5538f6cd7fa92e91258e7d2f47bacac45e650", size = 53144, upload-time = "2026-12-22T02:59:53.785Z" },
 ]
 
 [[package]]
@@ -4351,7 +4351,7 @@ requires-dist = [
     { name = "fakeredis", extras = ["lua"], marker = "extra == 'dev'", specifier = ">=2.41.0,<3" },
     { name = "fastapi", extras = ["standard"], marker = "extra == 'frontend'", specifier = ">=0.168.3,<1" },
     { name = "faster-whisper", marker = "extra == 'worker'", specifier = ">=1.1.1,<2" },
-    { name = "gdown", marker = "extra == 'worker'", specifier = ">=6.5.2,<7" },
+    { name = "gdown", marker = "extra == 'worker'", specifier = ">=7.0.1,<8" },
     { name = "httpx", marker = "extra == 'worker-llm'", specifier = ">=0.29.0,<1" },
     { name = "itsdangerous", marker = "extra == 'frontend'", specifier = ">=2.0,<3" },
     { name = "nltk", marker = "extra == 'worker'", specifier = ">=3.10.4" },
